@@ -322,7 +322,9 @@ static struct {
     GtkWidget *icon, *pct, *state, *level, *v[4], *mode_btn[3];
     char bat[128];
     GDBusProxy *ppd;            // power-profiles-daemon (system bus): no python powerprofilesctl per tick
+    GDBusProxy *up;             // UPower DisplayDevice: rate/time fallback when firmware doesn't report a rate
 } B;
+static void up_ready(GObject *src, GAsyncResult *res, gpointer d);
 static const char *MODES[] = {"power-saver", "balanced", "performance"};
 
 static void bat_show_profile(void) {
@@ -415,6 +417,9 @@ static void bat_build(Panel *p, GtkWidget *body) {
     g_dbus_proxy_new_for_bus(G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL, "org.freedesktop.UPower.PowerProfiles",
                              "/org/freedesktop/UPower/PowerProfiles", "org.freedesktop.UPower.PowerProfiles", NULL,
                              ppd_ready, NULL);
+    g_dbus_proxy_new_for_bus(G_BUS_TYPE_SYSTEM, G_DBUS_PROXY_FLAGS_NONE, NULL, "org.freedesktop.UPower",
+                             "/org/freedesktop/UPower/devices/DisplayDevice", "org.freedesktop.UPower.Device", NULL,
+                             up_ready, NULL);
 }
 
 static const char *uev(char **lines, const char *key) {   // POWER_SUPPLY_<key>=value
@@ -429,6 +434,26 @@ static double uevd(char **lines, const char *a, const char *b) {
     const char *v = uev(lines, a);
     if (!v && b) v = uev(lines, b);
     return v ? g_ascii_strtod(v, NULL) : 0;
+}
+
+// Some firmware (e.g. HP) reports the rate as unknown: no CURRENT_NOW/POWER_NOW in uevent, power_now gives ENODEV.
+// UPower derives the rate from ENERGY_NOW over time; its properties are cached on the proxy (updated via signals).
+static void up_ready(GObject *src, GAsyncResult *res, gpointer d) {
+    (void)src; (void)d;
+    GDBusProxy *px = g_dbus_proxy_new_for_bus_finish(res, NULL);
+    char *owner = px ? g_dbus_proxy_get_name_owner(px) : NULL;
+    if (!owner) { if (px) g_object_unref(px); return; }
+    g_free(owner);
+    B.up = px;
+}
+
+static double up_prop(const char *name) {   // EnergyRate (d, W) or TimeToEmpty/TimeToFull (x, seconds)
+    GVariant *v = B.up ? g_dbus_proxy_get_cached_property(B.up, name) : NULL;
+    if (!v) return 0;
+    double r = g_variant_is_of_type(v, G_VARIANT_TYPE_DOUBLE) ? g_variant_get_double(v)
+             : g_variant_is_of_type(v, G_VARIANT_TYPE_INT64) ? (double)g_variant_get_int64(v) : 0;
+    g_variant_unref(v);
+    return r;
 }
 
 static void bat_find(void) {
@@ -471,6 +496,9 @@ static void bat_refresh(Panel *p) {
     double watts = amps ? rate * volts / 1e6 : rate / 1e6, hours = 0;
     if (rate > 0 && strcmp(status, "Discharging") == 0) hours = now / rate;
     else if (rate > 0 && strcmp(status, "Charging") == 0) hours = (full - now) / rate;
+    if (watts <= 0) watts = up_prop("EnergyRate");
+    if (hours <= 0 && strcmp(status, "Discharging") == 0) hours = up_prop("TimeToEmpty") / 3600;
+    else if (hours <= 0 && strcmp(status, "Charging") == 0) hours = up_prop("TimeToFull") / 3600;
     if (hours > 0) snprintf(s, sizeof s, "%d h %02d min", (int)hours, (int)(hours * 60) % 60);
     gtk_label_set_label(GTK_LABEL(B.v[0]), hours > 0 ? s : "—");
     snprintf(s, sizeof s, "%.1f W", watts);

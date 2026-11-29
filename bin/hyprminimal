@@ -305,6 +305,9 @@ case ${1:-} in
     ;;
   restart)
     [[ -e $RUN/active ]] || { echo "hyprminimal is not active"; exit 1; }
+    # build BEFORE quitting panels: a keybind (hyprminimal-msg) during the ~2 s compile would start the old
+    # binary, and the new one then just hands off to that running instance
+    build_report
     panels_quit                    # rebuilt from helpers/panels.c if it changed, then started again
     rm -rf "$RUN/fallback" "$ERR"
     stop_components; start_components; echo "hyprminimal restarted"
