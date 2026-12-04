@@ -178,7 +178,7 @@ static void spawn_detached(const char *const *argv) {
 typedef struct Panel Panel;
 struct Panel {
     const char *kind;
-    int width;
+    double width_em;                 // design width in em of the panel font: fitted to the screen on open
     gboolean bottom, center;
     gboolean middle;                 // centred on screen, no anchors (launcher)
     guint interval_ms;               // refresh period while open (0 = never)
@@ -187,11 +187,85 @@ struct Panel {
     void (*opened)(Panel *);         // before the first refresh
     void (*closed)(Panel *);
     gboolean (*key)(Panel *, guint keyval);
-    GtkWidget *win, *body;
+    GtkWidget *win, *body, *clamp;
     guint tick;
 };
 
 static Panel *current;
+
+// ---- room on screen: nothing is a fixed pixel size. A popup's width is its em width at the panel font
+// (so it follows the font and its size), never wider than the monitor; the control center's list grows
+// to the bottom of the screen. The room is read when a popup opens.
+static JsonNode *hypr_json(const char *cmd);   // Hyprland IPC (settings/window.c)
+static struct { int w, h; } AREA = {-1, -1};   // logical px free on the focused monitor; -1: unknown
+
+// the popup's monitor (mon, else the focused one, where Hyprland puts it) less the bar and other reserved edges
+static void area_update(GtkWidget *win, GdkMonitor *mon) {
+    AREA.w = AREA.h = -1;
+    const char *conn = mon ? gdk_monitor_get_connector(mon) : NULL;
+    JsonNode *n = hypr_json("monitors");
+    if (n && JSON_NODE_HOLDS_ARRAY(n)) {
+        JsonArray *a = json_node_get_array(n);
+        for (guint i = 0; i < json_array_get_length(a); i++) {
+            JsonObject *m = json_array_get_object_element(a, i);
+            if (conn ? g_strcmp0(json_object_get_string_member_with_default(m, "name", ""), conn)
+                     : !json_object_get_boolean_member_with_default(m, "focused", FALSE)) continue;
+            double scale = json_object_get_double_member_with_default(m, "scale", 1);
+            if (scale <= 0) scale = 1;
+            gboolean turned = json_object_get_int_member_with_default(m, "transform", 0) % 2;   // 90°, 270°
+            double w = json_object_get_int_member_with_default(m, turned ? "height" : "width", 0) / scale;
+            double h = json_object_get_int_member_with_default(m, turned ? "width" : "height", 0) / scale;
+            JsonArray *r = json_object_has_member(m, "reserved") ? json_object_get_array_member(m, "reserved") : NULL;
+            if (r && json_array_get_length(r) == 4) {   // left, top, right, bottom
+                w -= json_array_get_int_element(r, 0) + json_array_get_int_element(r, 2);
+                h -= json_array_get_int_element(r, 1) + json_array_get_int_element(r, 3);
+            }
+            AREA.w = (int)w; AREA.h = (int)h;
+            break;
+        }
+    }
+    if (n) json_node_unref(n);
+    if (AREA.w >= 0) return;
+    // no Hyprland: the monitor the window is on, else the smallest
+    GdkDisplay *d = gdk_display_get_default();
+    GdkSurface *sf = win ? gtk_native_get_surface(GTK_NATIVE(win)) : NULL;
+    if (!mon && sf && gtk_widget_get_mapped(win)) mon = gdk_display_get_monitor_at_surface(d, sf);
+    GListModel *ms = gdk_display_get_monitors(d);
+    for (guint i = 0; i < g_list_model_get_n_items(ms); i++) {
+        GdkMonitor *m = g_list_model_get_item(ms, i);
+        GdkRectangle g;
+        gdk_monitor_get_geometry(mon ? mon : m, &g);
+        if (AREA.w < 0 || g.width < AREA.w) AREA.w = g.width;
+        if (AREA.h < 0 || g.height < AREA.h) AREA.h = g.height;
+        g_object_unref(m);
+        if (mon) break;
+    }
+}
+
+static double font_px(GtkWidget *w) {   // the widget's font size in logical px (what 1em is)
+    const PangoFontDescription *fd = pango_context_get_font_description(gtk_widget_get_pango_context(w));
+    double size = fd ? (double)pango_font_description_get_size(fd) / PANGO_SCALE : 0;
+    if (size <= 0) return 16;   // nothing set at all: CSS's default 1em
+    if (fd && pango_font_description_get_size_is_absolute(fd)) return size;
+    int dpi = 0;
+    g_object_get(gtk_settings_get_default(), "gtk-xft-dpi", &dpi, NULL);
+    return size * (dpi > 0 ? dpi / 1024.0 : 96) / 72;   // points to px
+}
+
+// width for this open: the em width, narrowed (down to what the content needs) until the whole popup fits
+static void panel_fit_width(Panel *p) {
+    int w = (int)(p->width_em * font_px(p->body) + 0.5);
+    // the body asks for the width, the scroller (scrolling off: its min width is ignored) caps it
+    gtk_widget_set_size_request(p->body, w, -1);
+    gtk_scrolled_window_set_max_content_width(GTK_SCROLLED_WINDOW(p->clamp), w);
+    if (AREA.w <= 0) return;
+    int room = AREA.w - 2 * POPUP_RIGHT, nat;
+    gtk_widget_measure(p->win, GTK_ORIENTATION_HORIZONTAL, -1, NULL, &nat, NULL, NULL);
+    if (nat <= room) return;
+    w = MAX(1, w - (nat - room));
+    gtk_widget_set_size_request(p->body, w, -1);
+    gtk_scrolled_window_set_max_content_width(GTK_SCROLLED_WINDOW(p->clamp), w);
+}
 static void manager_close(void);
 
 static gboolean on_key(GtkEventControllerKey *c, guint kv, guint code, GdkModifierType m, gpointer data) {
@@ -214,7 +288,6 @@ static void panel_create(Panel *p) {
     gtk_window_set_decorated(w, FALSE);
     gtk_window_set_resizable(w, FALSE);
     gtk_widget_add_css_class(p->win, "hyprminimal-panel");
-    gtk_window_set_default_size(w, p->width, -1);
     if (LS) {
         gtk_layer_init_for_window(w);
         gtk_layer_set_namespace(w, "hyprminimal-panel");
@@ -231,17 +304,15 @@ static void panel_create(Panel *p) {
         }
     }
     p->body = VBOX(14, "panel");
-    gtk_widget_set_size_request(p->body, p->width, -1);
-    // fixed width: the scroller caps the natural width (never scrolls), so text can't resize the popup
-    GtkWidget *clamp = gtk_scrolled_window_new();
-    GtkScrolledWindow *sw = GTK_SCROLLED_WINDOW(clamp);
+    // set width: the scroller caps the natural width (never scrolls), so text can't resize the popup;
+    // panel_fit_width sets it on every open
+    p->clamp = gtk_scrolled_window_new();
+    GtkScrolledWindow *sw = GTK_SCROLLED_WINDOW(p->clamp);
     gtk_scrolled_window_set_policy(sw, GTK_POLICY_NEVER, GTK_POLICY_NEVER);
     gtk_scrolled_window_set_propagate_natural_width(sw, TRUE);
     gtk_scrolled_window_set_propagate_natural_height(sw, TRUE);
-    gtk_scrolled_window_set_min_content_width(sw, p->width);
-    gtk_scrolled_window_set_max_content_width(sw, p->width);
     gtk_scrolled_window_set_child(sw, p->body);
-    gtk_window_set_child(w, clamp);
+    gtk_window_set_child(w, p->clamp);
     p->build(p, p->body);
     pointerize(p->body);
     // capture phase: Esc closes even when a focused child (switch, button) would take it
@@ -314,7 +385,7 @@ static void cal_opened(Panel *p) {
     p->tick = g_timeout_add(1000 - ms + 2, cal_tick, p);
 }
 
-static Panel calendar = {.kind = "calendar", .width = 340, .center = TRUE, .build = cal_build,
+static Panel calendar = {.kind = "calendar", .width_em = 23, .center = TRUE, .build = cal_build,
                          .opened = cal_opened};
 
 // --------------------------------------------------------------------------- battery
@@ -510,7 +581,7 @@ static void bat_refresh(Panel *p) {
     g_strfreev(l);
 }
 
-static Panel battery = {.kind = "battery", .width = 360, .interval_ms = 5000, .build = bat_build,
+static Panel battery = {.kind = "battery", .width_em = 24.5, .interval_ms = 5000, .build = bat_build,
                         .opened = bat_opened, .refresh = bat_refresh, .key = bat_key};
 
 // --------------------------------------------------------------------------- network
@@ -1018,7 +1089,7 @@ static void net_refresh(Panel *p) {
     if (!N.first_speed) net_speed();
 }
 
-static Panel network = {.kind = "network", .width = 360, .interval_ms = 1000, .build = net_build,
+static Panel network = {.kind = "network", .width_em = 24.5, .interval_ms = 1000, .build = net_build,
                         .opened = net_opened, .closed = net_closed, .refresh = net_refresh, .key = net_key};
 
 // --------------------------------------------------------------------------- Wi-Fi networks (control center ›)
@@ -1442,7 +1513,7 @@ static void wifi_closed(Panel *p) {
     }
 }
 
-static Panel wifip = {.kind = "wifi", .width = 380, .bottom = TRUE, .build = wifi_build, .opened = wifi_opened,
+static Panel wifip = {.kind = "wifi", .width_em = 26, .bottom = TRUE, .build = wifi_build, .opened = wifi_opened,
                       .closed = wifi_closed, .key = wifi_key};
 
 // --------------------------------------------------------------------------- system
@@ -1674,7 +1745,7 @@ static void sys_refresh(Panel *p) {
     }
 }
 
-static Panel sysp = {.kind = "system", .width = 380, .interval_ms = 1000, .build = sys_build,
+static Panel sysp = {.kind = "system", .width_em = 26, .interval_ms = 1000, .build = sys_build,
                      .opened = sys_opened, .closed = sys_closed, .refresh = sys_refresh};
 static GtkWidget *system_panel_win(void) { return sysp.win; }
 
@@ -2207,7 +2278,7 @@ static void launcher_opened(Panel *p) {
     gtk_widget_grab_focus(L.text);
 }
 
-static Panel launcherp = {.kind = "launcher", .width = 600, .middle = TRUE, .build = launcher_build,
+static Panel launcherp = {.kind = "launcher", .width_em = 41, .middle = TRUE, .build = launcher_build,
                           .opened = launcher_opened, .key = launcher_key};
 
 // --------------------------------------------------------------------------- session menu (Super+Esc)
@@ -2280,7 +2351,7 @@ static void session_opened(Panel *p) {
     SM.sel = menu_select(SM.list, NULL, 0, G_N_ELEMENTS(SESSION));
 }
 
-static Panel sessionp = {.kind = "session", .width = 260, .build = session_build, .opened = session_opened,
+static Panel sessionp = {.kind = "session", .width_em = 17.75, .build = session_build, .opened = session_opened,
                          .key = session_key};
 
 // --------------------------------------------------------------------------- notifications, control center, OSD
@@ -2323,6 +2394,8 @@ static void manager_open(Panel *p, GdkMonitor *mon) {
         gtk_layer_set_monitor(GTK_WINDOW(p->win), mon);
     }
     current = p;
+    area_update(p->win, mon);
+    panel_fit_width(p);
     panel_opened(p);
     gtk_window_present(GTK_WINDOW(p->win));
 }

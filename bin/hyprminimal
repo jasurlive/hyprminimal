@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# hyprminimal: run the hyprminimal shell inside the running Hyprland.
-#   hyprminimal start          start hyprminimal (stops a running copy first)
-#   hyprminimal stop           stop hyprminimal
-#   hyprminimal restart        restart hyprminimal (after editing configs)
-#   hyprminimal respawn NAME   restart one component (waybar panels)
-#   hyprminimal status         show what is running, its memory (PSS), and any missing packages
-#   hyprminimal build          build the C helpers (helpers/*.c) that are older than their source
+# hyprminimal: run the hyprminimal shell inside the running Hyprland. Commands: see usage() below.
 set -uo pipefail
 # never pass a GTK4 LD_PRELOAD on to waybar (GTK3): it crashes at start
 unset LD_PRELOAD
@@ -24,6 +18,19 @@ declare -A NAME=([waybar]="Bar" [panels]="Popups, notifications and OSD")
 declare -A CONF=([waybar]="waybar.json waybar.css")
 declare -A FIX=([waybar]="Check Settings → Bar, or waybar/config.jsonc and waybar/style.css."
                 [panels]="Check helpers/panels.c and helpers/panels/ (build log: $RUN/helpers-build.log).")
+
+usage() {
+  cat <<'EOF'
+usage: hyprminimal <command>
+
+  start      start the shell
+  stop       stop it
+  restart    reload after editing configs
+  respawn    restart one part: waybar | panels
+  status     what's running and its memory
+  build      rebuild the C helpers
+EOF
+}
 
 # previous log kept as NAME.log.1 so a crash reason survives the restart
 spawn() { local name=$1; shift; [[ -s $RUN/$name.log ]] && mv -f "$RUN/$name.log" "$RUN/$name.log.1"
@@ -350,5 +357,6 @@ case ${1:-} in
     (( ${#miss[@]} )) && printf 'missing packages: %s\n  sudo pacman -S --needed %s\n' "${miss[*]}" "${miss[*]}"
     exit 0
     ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  ""|help|-h|--help) usage ;;
+  *) echo "hyprminimal: unknown command '$1'" >&2; usage >&2; exit 1 ;;
 esac

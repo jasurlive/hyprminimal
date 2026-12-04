@@ -1,7 +1,8 @@
 // Included by helpers/panels.c. Control center (Super+S, the bell, the media capsule).
 // Top to bottom: [Wi-Fi | ›] [System], toggles (Bluetooth, Caffeine, Night Light, Silent), Lock / Reboot /
 // Shut Down, the current player (playerctld), the notification header and list (opens collapsed: the
-// newest card; the header expands it). Keys: 1-7 the tiles in reading order, K play/pause, C clear all.
+// newest card; the header expands it). Keys: 1-7 the tiles in reading order, K play/pause, C clear all,
+// X expand / collapse the notifications.
 // Live tile text (network, CPU/RAM, Bluetooth) is read off the UI thread when it opens.
 
 typedef struct { gboolean ok, wifi_on, bt; char *wifi; int cpu, ram; } CcInfo;
@@ -9,7 +10,7 @@ typedef struct { gboolean ok, wifi_on, bt; char *wifi; int cpu, ram; } CcInfo;
 static struct {
     GtkWidget *wifi, *wifi_sub, *sys_sub, *t[4];   // t: bluetooth, caffeine, night light, silent
     GtkWidget *media, *art, *title, *artist, *play;
-    GtkWidget *head, *head_lbl, *clear, *scroll, *list;
+    GtkWidget *head, *head_lbl, *head_key, *clear, *scroll, *list;
     gboolean expanded, sync;
     guint gen, rebuild;
     char *art_url;
@@ -232,29 +233,32 @@ static void player_call(const char *method) {
 static void on_media(GtkButton *b, gpointer m) { (void)b; player_call(m); }
 
 // ---- notifications
-// Tallest the list may be so the whole panel stays on screen: the monitor height less the bar's zone, the
-// gaps above and below the popup, and everything else in the panel (measured, so media showing counts).
-#define CC_BAR_ZONE 64   // waybar height 45 + margin 4 + its borders and Hyprland's gap
+// The list may grow until the panel reaches the bottom of the screen, less the gap it keeps under the bar:
+// AREA (panels.c, read on open) less the panel's top and bottom gaps; the rest of the panel is measured.
+static int cc_nat_h(GtkWidget *w) { int h; gtk_widget_measure(w, GTK_ORIENTATION_VERTICAL, -1, NULL, &h, NULL, NULL); return h; }
+
+// tallest the list may be: the room less everything else in the panel (tiles, media, header, padding,
+// borders, spacing: the window measured whole, without the list's own height). At least the newest card.
 static int cc_list_cap(void) {
-    GdkMonitor *mon = LS ? gtk_layer_get_monitor(GTK_WINDOW(ccp.win)) : NULL;
-    if (!mon) return 560;
-    GdkRectangle geo;
-    gdk_monitor_get_geometry(mon, &geo);
-    int used = 0, n = 0, nat;
-    for (GtkWidget *c = gtk_widget_get_first_child(ccp.body); c; c = gtk_widget_get_next_sibling(c)) {
-        if (c == CC.scroll || !gtk_widget_get_visible(c)) continue;
-        gtk_widget_measure(c, GTK_ORIENTATION_VERTICAL, ccp.width, NULL, &nat, NULL, NULL);
-        used += nat;
-        n++;
-    }
-    used += n * gtk_box_get_spacing(GTK_BOX(ccp.body)) + 2 * 12 + 4;   // spacing, .panel.cc padding, border
-    return MAX(120, geo.height - CC_BAR_ZONE - 2 * POPUP_TOP - used);
+    if (AREA.h < 0) return -1;
+    int rest = cc_nat_h(ccp.win) - cc_nat_h(CC.scroll);
+    GtkWidget *first = gtk_widget_get_first_child(CC.list);
+    return MAX(AREA.h - 2 * POPUP_TOP - rest, first ? cc_nat_h(first) : 0);
 }
 
-static void cc_list_build(void) {
-    CC.rebuild = 0;
-    GtkWidget *c;
-    while ((c = gtk_widget_get_first_child(CC.list))) gtk_box_remove(GTK_BOX(CC.list), c);
+// Cards are built once per change to the notifications; expanding and collapsing only shows or hides
+// them (collapsed: just the newest card is built, the rest on the first expand). Rebuilding on every
+// click made the toggle hitch.
+static void cc_list_fill(void) {
+    guint n = NT.list->len, want = CC.expanded ? n : MIN(n, 1);
+    guint have = 0;
+    for (GtkWidget *c = gtk_widget_get_first_child(CC.list); c; c = gtk_widget_get_next_sibling(c), have++)
+        if (have) gtk_widget_set_visible(c, CC.expanded);
+    for (; have < want; have++)
+        gtk_box_append(GTK_BOX(CC.list), notif_card(g_ptr_array_index(NT.list, have), TRUE));
+}
+
+static void cc_list_layout(void) {
     guint n = NT.list->len;
     char s[64];
     if (n) snprintf(s, sizeof s, "\U000f009a   %u notification%s   %s", n, n == 1 ? "" : "s",
@@ -262,18 +266,25 @@ static void cc_list_build(void) {
     else snprintf(s, sizeof s, "\U000f009c   No notifications");
     gtk_label_set_label(GTK_LABEL(CC.head_lbl), s);
     gtk_widget_set_sensitive(CC.clear, n > 0);
+    gtk_widget_set_visible(CC.head_key, n > 1);   // X expands / collapses
     gtk_widget_set_visible(CC.scroll, n > 0);
-    for (guint i = 0; i < n && (CC.expanded || i == 0); i++)
-        gtk_box_append(GTK_BOX(CC.list), notif_card(g_ptr_array_index(NT.list, i), TRUE));
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(CC.scroll), GTK_POLICY_NEVER,
                                    CC.expanded ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER);
+    if (!CC.expanded) gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(CC.scroll)), 0);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(CC.scroll), -1);   // measure it uncapped
     int cap = cc_list_cap();
-    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(CC.scroll), CC.expanded ? cap : MIN(400, cap));
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(CC.scroll), cap);
     // a scrollbar only when the cards overflow; then they step aside so it never covers their edge
-    int list_h;
-    gtk_widget_measure(CC.list, GTK_ORIENTATION_VERTICAL, ccp.width, NULL, &list_h, NULL, NULL);
-    if (CC.expanded && list_h > cap) gtk_widget_add_css_class(CC.scroll, "scrolling");
+    if (CC.expanded && cap >= 0 && cc_nat_h(CC.list) > cap) gtk_widget_add_css_class(CC.scroll, "scrolling");
     else gtk_widget_remove_css_class(CC.scroll, "scrolling");
+}
+
+static void cc_list_build(void) {   // the notifications changed (or the panel opened): cards from scratch
+    CC.rebuild = 0;
+    GtkWidget *c;
+    while ((c = gtk_widget_get_first_child(CC.list))) gtk_box_remove(GTK_BOX(CC.list), c);
+    cc_list_fill();
+    cc_list_layout();
 }
 
 static gboolean cc_list_later(gpointer d) { (void)d; cc_list_build(); return G_SOURCE_REMOVE; }
@@ -282,7 +293,13 @@ static void cc_notifs_changed(void) {
     if (current == &ccp && !CC.rebuild) CC.rebuild = g_idle_add(cc_list_later, NULL);
 }
 
-static void on_cc_head(GtkButton *b, gpointer d) { (void)b; (void)d; CC.expanded = !CC.expanded; cc_list_build(); }
+static void cc_list_toggle(void) {
+    if (NT.list->len < 2) return;   // nothing to expand
+    CC.expanded = !CC.expanded;
+    cc_list_fill();
+    cc_list_layout();
+}
+static void on_cc_head(GtkButton *b, gpointer d) { (void)b; (void)d; cc_list_toggle(); }
 static void on_cc_clear(GtkButton *b, gpointer d) { (void)b; (void)d; notif_clear_all(); }
 
 // ---- panel
@@ -298,6 +315,7 @@ static gboolean cc_key(Panel *p, guint kv) {
     }
     if (kv == GDK_KEY_k) { player_call("PlayPause"); return TRUE; }
     if (kv == GDK_KEY_c) { notif_clear_all(); return TRUE; }
+    if (kv == GDK_KEY_x) { cc_list_toggle(); return TRUE; }
     return FALSE;
 }
 
@@ -385,7 +403,12 @@ static void cc_build(Panel *p, GtkWidget *body) {
     CC.head = HBOX(6, "notif-head");
     GtkWidget *hb = gtk_button_new();
     CC.head_lbl = lbl("", NULL, 0.5);
-    gtk_button_set_child(GTK_BUTTON(hb), CC.head_lbl);
+    gtk_widget_set_hexpand(CC.head_lbl, TRUE);
+    CC.head_key = keycap("X");
+    GtkWidget *hrow = HBOX(6, NULL);
+    gtk_box_append(GTK_BOX(hrow), CC.head_lbl);
+    gtk_box_append(GTK_BOX(hrow), CC.head_key);
+    gtk_button_set_child(GTK_BUTTON(hb), hrow);
     gtk_widget_set_hexpand(hb, TRUE);
     add_classes(hb, "flat-row");
     g_signal_connect(hb, "clicked", G_CALLBACK(on_cc_head), NULL);
@@ -429,5 +452,5 @@ static void cc_closed(Panel *p) {
     if (CC.rebuild) { g_source_remove(CC.rebuild); CC.rebuild = 0; }
 }
 
-static Panel ccp = {.kind = "control", .width = 420, .build = cc_build, .opened = cc_opened, .closed = cc_closed,
+static Panel ccp = {.kind = "control", .width_em = 28.75, .build = cc_build, .opened = cc_opened, .closed = cc_closed,
                     .key = cc_key};

@@ -376,6 +376,9 @@ static guint do_notify(GVariant *p) {
         g_free(n->icon);
         n->icon = g_str_has_prefix(ip, "file://") ? g_filename_from_uri(ip, NULL, NULL) : g_strdup(ip);
     }
+    // decode a file icon once, here: building cards from the path re-read and re-decoded it every time the
+    // control center redrew its list (the hitch when expanding it)
+    if (!n->image && n->icon && n->icon[0] == '/') n->image = gdk_texture_new_from_filename(n->icon, NULL);
     g_variant_unref(hints);
     while (NT.list->len > NOTIF_KEEP) {
         Notif *old = g_ptr_array_index(NT.list, NT.list->len - 1);

@@ -58,7 +58,7 @@ GREETER_CONF=.generated/hyprlock.conf /tmp/g --test` (password `test`, Esc quits
 | Key | Action |
 |---|---|
 | Super+R | Launcher. Apps are numbered and the most recently used come first. Type `rm NAME` (or `rm NUMBER`) + Enter to uninstall that app: a terminal shows what will go and asks first, then runs `pacman -Rns` (app, unneeded dependencies, its /etc config), `pacman -Sc` (cache) and offers to delete its folders in ~/.config, ~/.local/share, ~/.cache. Flatpaks use `flatpak uninstall --delete-data`. |
-| Super+S | Control center: Wi-Fi, network list, System and toggles on keys 1–7, Lock / Reboot / Shut Down, media (K: play/pause), notifications (C: clear all) |
+| Super+S | Control center: Wi-Fi, network list, System and toggles on keys 1–7, Lock / Reboot / Shut Down, media (K: play/pause), notifications (C: clear all, X: expand / collapse) |
 | Super+W | Wi-Fi popup |
 | Super+D | Calendar popup |
 | Super+P | Battery / power mode popup |
