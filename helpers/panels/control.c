@@ -372,6 +372,10 @@ static void cc_build(Panel *p, GtkWidget *body) {
     gtk_widget_set_hexpand(mcol, TRUE);
     CC.title = lbl("", "m-title", 0);
     CC.artist = lbl("", "m-artist", 0);
+    // an ellipsized label still asks for its full text width; cap the request so the
+    // panel's width comes from the tiles and a long title just ends in "…"
+    gtk_label_set_max_width_chars(GTK_LABEL(CC.title), 1);
+    gtk_label_set_max_width_chars(GTK_LABEL(CC.artist), 1);
     gtk_box_append(GTK_BOX(mcol), CC.title);
     gtk_box_append(GTK_BOX(mcol), CC.artist);
     gtk_box_append(GTK_BOX(mrow), CC.art);
