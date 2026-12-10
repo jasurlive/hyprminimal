@@ -106,7 +106,7 @@ Each key is shown as a keycap next to what it does. Esc closes any popup.
 |---|---|
 | Network (Super+W) | W Wi-Fi on/off · H hotspot on/off · N list of Wi-Fi networks |
 | Wi-Fi networks (control center ›, or N) | R scan again · W Wi-Fi on/off |
-| Battery (Super+P) | S Power Saver · B Balanced · P Performance |
+| Battery (Super+P) | S Power Saver · B Balanced · P Performance · R refresh |
 
 ## Mouse
 

@@ -390,7 +390,8 @@ static Panel calendar = {.kind = "calendar", .width_em = 23, .center = TRUE, .bu
 
 // --------------------------------------------------------------------------- battery
 static struct {
-    GtkWidget *icon, *pct, *state, *level, *v[4], *mode_btn[3];
+    GtkWidget *icon, *pct, *state, *level, *v[4], *mode_btn[3], *scan;
+    gboolean ref_wait, ref_min; // R: UPower reply pending / "• • •" shown long enough to be seen
     char bat[128];
     GDBusProxy *ppd;            // power-profiles-daemon (system bus): no python powerprofilesctl per tick
     GDBusProxy *up;             // UPower DisplayDevice: rate/time fallback when firmware doesn't report a rate
@@ -417,8 +418,51 @@ static void bat_set_mode(int i) {
 
 static void bat_mode_clicked(GtkButton *b, gpointer i) { (void)b; bat_set_mode(GPOINTER_TO_INT(i)); }
 
+static void bat_refresh(Panel *p);
+static void bat_find(void);
+
+// R / the refresh button: like the Wi-Fi list's scan button, "• • •" while busy
+static void bat_scan_button(gboolean busy) {
+    gtk_widget_set_sensitive(B.scan, !busy);
+    gtk_button_set_label(GTK_BUTTON(B.scan), busy ? "• • •" : "\U000f0450");
+    gtk_widget_set_tooltip_text(B.scan, busy ? "Refreshing…" : "Refresh (R)");
+}
+
+static void bat_ref_stop(void) {
+    if (!B.ref_wait && B.ref_min) bat_scan_button(FALSE);
+}
+
+static gboolean bat_ref_shown(gpointer d) {
+    (void)d;
+    B.ref_min = TRUE;
+    bat_ref_stop();
+    return G_SOURCE_REMOVE;
+}
+
+static void up_refreshed(GObject *src, GAsyncResult *res, gpointer p) {   // UPower re-read the battery
+    GVariant *r = g_dbus_proxy_call_finish(G_DBUS_PROXY(src), res, NULL);
+    if (r) g_variant_unref(r);
+    bat_refresh(p);
+    B.ref_wait = FALSE;
+    bat_ref_stop();
+}
+
+static void bat_manual_refresh(Panel *p) {   // R / button: read the current values now, not at the next tick
+    if (!gtk_widget_get_sensitive(B.scan)) return;
+    B.ref_min = FALSE;
+    B.ref_wait = B.up != NULL;
+    bat_scan_button(TRUE);
+    g_timeout_add(600, bat_ref_shown, NULL);
+    bat_find();
+    bat_show_profile();
+    bat_refresh(p);
+    if (B.up) g_dbus_proxy_call(B.up, "Refresh", NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, up_refreshed, p);
+}
+
+static void bat_ref_clicked(GtkButton *b, gpointer p) { (void)b; bat_manual_refresh(p); }
+
 static gboolean bat_key(Panel *p, guint kv) {
-    (void)p;
+    if (kv == GDK_KEY_r) { bat_manual_refresh(p); return TRUE; }
     int i = kv == GDK_KEY_s ? 0 : kv == GDK_KEY_b ? 1 : kv == GDK_KEY_p ? 2 : -1;
     if (i >= 0) bat_set_mode(i);
     return i >= 0;
@@ -448,7 +492,6 @@ static void ppd_ready(GObject *src, GAsyncResult *res, gpointer legacy) {
 }
 
 static void bat_build(Panel *p, GtkWidget *body) {
-    (void)p;
     GtkWidget *top = HBOX(14, NULL), *col = VBOX(0, NULL);
     B.icon = lbl("", "icon", 0);
     B.pct = lbl("", "big", 0);
@@ -457,6 +500,14 @@ static void bat_build(Panel *p, GtkWidget *body) {
     gtk_box_append(GTK_BOX(col), B.pct);
     gtk_box_append(GTK_BOX(col), B.state);
     gtk_box_append(GTK_BOX(top), col);
+    gtk_widget_set_hexpand(col, TRUE);
+    B.scan = gtk_button_new_with_label("\U000f0450");   // same as the Wi-Fi list's scan button + R keycap
+    add_classes(B.scan, "round flat-icon scan-btn");
+    gtk_widget_set_valign(B.scan, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(B.scan, "Refresh (R)");
+    g_signal_connect(B.scan, "clicked", G_CALLBACK(bat_ref_clicked), p);
+    gtk_box_append(GTK_BOX(top), B.scan);
+    gtk_box_append(GTK_BOX(top), keycap("R"));
     gtk_box_append(GTK_BOX(body), top);
     B.level = gtk_level_bar_new_for_interval(0, 100);
     gtk_level_bar_add_offset_value(GTK_LEVEL_BAR(B.level), "low", 20);
