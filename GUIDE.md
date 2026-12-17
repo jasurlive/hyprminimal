@@ -58,7 +58,7 @@ GREETER_CONF=.generated/hyprlock.conf /tmp/g --test` (password `test`, Esc quits
 | Key | Action |
 |---|---|
 | Super+R | Launcher. Apps are numbered and the most recently used come first. Type `rm NAME` (or `rm NUMBER`) + Enter to uninstall that app: a terminal shows what will go and asks first, then runs `pacman -Rns` (app, unneeded dependencies, its /etc config), `pacman -Sc` (cache) and offers to delete its folders in ~/.config, ~/.local/share, ~/.cache. Flatpaks use `flatpak uninstall --delete-data`. |
-| Super+S | Control center: Wi-Fi, network list, System and toggles on keys 1–7, Lock / Reboot / Shut Down, media (K: play/pause), notifications (C: clear all, X: expand / collapse) |
+| Super+S | Control center: Wi-Fi, network list, System and toggles on keys 1–6, Lock / Reboot / Shut Down, media (K: play/pause), notifications (C: clear all, X: expand / collapse) |
 | Super+W | Wi-Fi popup |
 | Super+D | Calendar popup |
 | Super+P | Battery / power mode popup |
@@ -87,7 +87,7 @@ The menu is opened from the control center. Its entries:
 3. Reboot
 4. Shut Down
 
-### Control center keys (1–7)
+### Control center keys (1–6)
 
 While the control center is open, a number key presses a tile. Each tile shows its number.
 
@@ -96,8 +96,7 @@ While the control center is open, a number key presses a tile. Each tile shows i
 3. **System** opens CPU and memory details.
 4. **Bluetooth**
 5. **Caffeine** blocks sleep and lid-close until you turn it off.
-6. **Night Light** turns `hyprsunset` on or off at the temperature set in Settings.
-7. **Silent** hides notification popups. Notifications still collect in the control center. A right click on the bar's bell does the same.
+6. **Silent** hides notification popups. Notifications still collect in the control center. A right click on the bar's bell does the same.
 
 Also: **K** plays/pauses the current player, **C** clears all notifications. The notification list opens
 collapsed (the newest one); click the "N notifications" header to see them all. Click a notification to open
@@ -204,11 +203,9 @@ Output goes to `$XDG_RUNTIME_DIR/hyprminimal/startup.log`.
   IPv4/IPv6 method, manual addresses, gateway, DNS servers, automatic DNS, MTU, MAC address (random/stable),
   hidden network. Save applies it and reconnects if the connection is in use.
 
-### Night Light
-| Setting | Key | Range | Default |
-|---|---|---|---|
-| Enabled | `nightlight.enabled` | true / false | false |
-| Temperature | `nightlight.temperature` | 2500–6500 K | 4000 |
+### Night light
+Not built in, to keep hyprminimal light. If you want one, install `hyprsunset` and add `hyprsunset -t 4000`
+to Settings → Startup, or run it by hand.
 
 ### Keybinds
 See [section 3](#3-keybinds).
@@ -310,7 +307,6 @@ Shell actions in `keybind.lua` call `bin/hyprminimal-msg ACTION`, which runs the
 | `volume +5` / `volume -5` | Change the volume |
 | `brightness +5` / `brightness -5` | Change the brightness |
 | `caffeine` | Toggle Caffeine |
-| `nightlight` | Toggle Night Light |
 | `panel calendar\|battery\|network\|wifi\|system` | Open a bar popup (`wifi`: the network list) |
 
 ---
@@ -417,9 +413,6 @@ To see the crash details, check its core dump: `coredumpctl list waybar`, then `
 - Make sure Caps Lock is off and the keyboard layout is the one your password uses.
 - From a TTY (**Ctrl+Alt+F2**, log in), you can force an unlock: `pkill -USR1 hyprlock`
 - If hyprlock crashed and Hyprland shows its "lock screen died" screen, you can't get back to the session from a TTY. Run `loginctl terminate-user $USER` and log in again. This ends the session, so unsaved work is lost.
-
-**Night Light won't turn off**
-- Run `pkill -x hyprsunset`. Then set Settings → Night Light → Enabled to off, so it doesn't come back.
 
 **A keybind edit broke a shortcut**
 - The editor already undoes changes that Hyprland rejects. If a change was valid but did the wrong thing, restore the previous file:

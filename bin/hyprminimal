@@ -236,12 +236,11 @@ Log: $RUN/${LOG[$c]}.log — after fixing run: hyprminimal restart"
 
 stop_components() {
   # nothing of ours running (fresh login): skip ~20 pkill/pgrep scans and the settle sleep (~1 s)
-  pgrep -x "$(IFS='|'; echo "${COMPONENTS[*]}|hyprsunset|waitpids")" >/dev/null \
+  pgrep -x "$(IFS='|'; echo "${COMPONENTS[*]}|waitpids")" >/dev/null \
     || pgrep -f "$DIR/bin/hyprminimal watchdog" >/dev/null \
     || { [[ -f $RUN/caffeine.pid ]] && kill "$(cat "$RUN/caffeine.pid")" 2>/dev/null; rm -f "$RUN/caffeine.pid"; return 0; }
   pkill -f "$DIR/bin/hyprminimal watchdog"; pkill -f "$GEN/bin/waitpids"
   for c in "${COMPONENTS[@]}"; do stop_one "$c"; done
-  pkill -x hyprsunset
   pkill -x swaync; pkill -x swayosd-server   # older hyprminimal ran these; helpers/panels.c does both now
   pkill -x swaybg   # older hyprminimal drew the wallpaper with it; helpers/panels.c draws the desktop now
   [[ -f $RUN/caffeine.pid ]] && kill "$(cat "$RUN/caffeine.pid")" 2>/dev/null; rm -f "$RUN/caffeine.pid"
@@ -258,8 +257,6 @@ start_components() {
     if err=$("$GEN/bin/panels" --apply 2>&1); then touch "$stamp"
     else RENDER_ERR=${err##*$'\n'}; rm -f "$stamp"; fi   # reported once panels is up
   fi
-  local nl temp
-  read -r nl temp < "$GEN/nightlight" 2>/dev/null
   # helpers/panels.c is the notification daemon: if swaync is still installed, keep its user unit masked so
   # D-Bus can't start it whenever a notification arrives while panels restarts (undo: systemctl --user unmask swaync.service)
   [[ -e /usr/lib/systemd/user/swaync.service && $(systemctl --user is-enabled swaync.service 2>/dev/null) != masked ]] \
@@ -269,7 +266,6 @@ start_components() {
   start_one waybar
   # one "current player" for bar, panel and media keys (several Firefox tabs = several players)
   pgrep -x playerctld >/dev/null || spawn playerctld playerctld daemon
-  [[ ${nl:-} == on ]] && spawn hyprsunset hyprsunset -t "${temp:-4000}"
   if [[ ${RENDER_ERR:-} ]]; then set_error settings "Settings could not be applied: $RENDER_ERR"; else clear_error settings; fi
   [[ ${RENDER_ERR:-} ]] && notify critical "hyprminimal: settings could not be applied" \
     "$RENDER_ERR
@@ -336,7 +332,7 @@ case ${1:-} in
     # libraries are split between the processes using them, so the total is honest (RSS counts them in each)
     rows=(
       "waybar|-x waybar" "panels|-f ^$GEN/bin/panels"
-      "playerctld|-x playerctld" "hyprsunset|-x hyprsunset" "watchdog|-f $DIR/bin/hyprminimal watchdog"
+      "playerctld|-x playerctld" "watchdog|-f $DIR/bin/hyprminimal watchdog"
       "media|-f ^$GEN/bin/media" "waitpids|-f ^$GEN/bin/waitpids"
     )
     total=0 procs=0

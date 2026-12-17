@@ -1,14 +1,14 @@
 // Included by helpers/panels.c. Control center (Super+S, the bell, the media capsule).
-// Top to bottom: [Wi-Fi | ›] [System], toggles (Bluetooth, Caffeine, Night Light, Silent), Lock / Reboot /
+// Top to bottom: [Wi-Fi | ›] [System], toggles (Bluetooth, Caffeine, Silent), Lock / Reboot /
 // Shut Down, the current player (playerctld), the notification header and list (opens collapsed: the
-// newest card; the header expands it). Keys: 1-7 the tiles in reading order, K play/pause, C clear all,
+// newest card; the header expands it). Keys: 1-6 the tiles in reading order, K play/pause, C clear all,
 // X expand / collapse the notifications.
 // Live tile text (network, CPU/RAM, Bluetooth) is read off the UI thread when it opens.
 
 typedef struct { gboolean ok, wifi_on, bt; char *wifi; int cpu, ram; } CcInfo;
 
 static struct {
-    GtkWidget *wifi, *wifi_sub, *sys_sub, *t[4];   // t: bluetooth, caffeine, night light, silent
+    GtkWidget *wifi, *wifi_sub, *sys_sub, *t[3];   // t: bluetooth, caffeine, silent
     GtkWidget *media, *art, *title, *artist, *play;
     GtkWidget *head, *head_lbl, *head_key, *clear, *scroll, *list;
     gboolean expanded, sync;
@@ -27,20 +27,6 @@ static void run_msg(const char *a, const char *b) {   // bin/hyprminimal-msg a [
     const char *argv[] = {m, a, b, NULL};
     spawn_app(argv);
     g_free(m);
-}
-
-static gboolean proc_running(const char *name) {   // a process with this name (comm) exists
-    GDir *d = g_dir_open("/proc", 0, NULL);
-    gboolean found = FALSE;
-    if (!d) return FALSE;
-    for (const char *e; !found && (e = g_dir_read_name(d));) {
-        if (!g_ascii_isdigit(*e)) continue;
-        char p[64], comm[32];
-        snprintf(p, sizeof p, "/proc/%s/comm", e);
-        found = read_small(p, comm, sizeof comm) && !strcmp(g_strchomp(comm), name);
-    }
-    g_dir_close(d);
-    return found;
 }
 
 static gboolean caffeine_on(void) {
@@ -71,8 +57,7 @@ static void cc_show_toggles(gboolean wifi, gboolean bt) {
     set_class(CC.wifi, "on", wifi);
     set_class(CC.t[0], "on", bt);
     set_class(CC.t[1], "on", caffeine_on());
-    set_class(CC.t[2], "on", proc_running("hyprsunset"));
-    set_class(CC.t[3], "on", NT.dnd);
+    set_class(CC.t[2], "on", NT.dnd);
 }
 
 static void on_cc_wifi(GtkButton *b, gpointer d) {
@@ -90,8 +75,7 @@ static void on_cc_toggle(GtkButton *b, gpointer i) {
     switch (GPOINTER_TO_INT(i)) {
     case 0: run_msg("bluetooth", on ? "on" : "off"); break;
     case 1: run_msg("caffeine", NULL); break;
-    case 2: run_msg("nightlight", NULL); break;
-    case 3: dnd_set(on); break;
+    case 2: dnd_set(on); break;
     }
 }
 
@@ -305,8 +289,8 @@ static void on_cc_clear(GtkButton *b, gpointer d) { (void)b; (void)d; notif_clea
 // ---- panel
 static gboolean cc_key(Panel *p, guint kv) {
     (void)p;
-    GtkWidget *keyed[] = {CC.wifi, NULL, NULL, CC.t[0], CC.t[1], CC.t[2], CC.t[3]};
-    if (kv >= GDK_KEY_1 && kv <= GDK_KEY_7) {
+    GtkWidget *keyed[] = {CC.wifi, NULL, NULL, CC.t[0], CC.t[1], CC.t[2]};
+    if (kv >= GDK_KEY_1 && kv <= GDK_KEY_6) {
         int i = kv - GDK_KEY_1;
         if (i == 1) manager_toggle("wifi");
         else if (i == 2) manager_toggle("system");
@@ -338,17 +322,17 @@ static void cc_build(Panel *p, GtkWidget *body) {
     gtk_box_append(GTK_BOX(top), wgrp);
     gtk_box_append(GTK_BOX(top), sys);
     gtk_box_append(GTK_BOX(body), top);
-    // toggles, 2 x 2
-    static const char *names[] = {"\U000f00af   Bluetooth", "\U000f0176   Caffeine", "\U000f0594   Night Light",
-                                  "\U000f009b   Silent"}, *keys[] = {"4", "5", "6", "7"};
+    // toggles: Bluetooth, Caffeine; Silent across the row below
+    static const char *names[] = {"\U000f00af   Bluetooth", "\U000f0176   Caffeine", "\U000f009b   Silent"},
+                      *keys[] = {"4", "5", "6"};
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_column_homogeneous(GTK_GRID(grid), TRUE);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 6);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         CC.t[i] = tile(names[i], NULL, keys[i], "tile cc-tile toggle");
         g_signal_connect(CC.t[i], "clicked", G_CALLBACK(on_cc_toggle), GINT_TO_POINTER(i));
-        gtk_grid_attach(GTK_GRID(grid), CC.t[i], i % 2, i / 2, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), CC.t[i], i % 2, i / 2, i == 2 ? 2 : 1, 1);
     }
     gtk_box_append(GTK_BOX(body), grid);
     // session

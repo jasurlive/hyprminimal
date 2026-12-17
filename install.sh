@@ -4,6 +4,7 @@
 #   git clone <repo> ~/hyprminimal && cd ~/hyprminimal && ./install.sh
 #
 # Run it as your normal user (it asks for sudo). Safe to run again: it only adds what is missing.
+# It never upgrades the system: only packages that aren't installed yet are installed (pacman -S, no -y).
 #   --tty-login   no login screen: plain TTY login on tty1 (Hyprland starts from ~/.bash_profile)
 #   --no-autostart with --tty-login: don't start Hyprland at the TTY login (start it yourself: start-hyprland)
 #   --reset-hypr  replace ~/.config/hypr with hyprminimal's defaults again (old one is backed up)
@@ -78,12 +79,32 @@ if (( GPU )); then
   fi
 fi
 
-step "Updating the system and installing packages"
+# No system upgrade: install only what is missing, from the package database as it is. Passing installed
+# packages to pacman would upgrade them, so they are left out (pacman -T lists the ones not installed).
+step "Installing missing packages (no system upgrade)"
 echo "  shell: ${#SHELL_PKGS[@]}  desktop: ${#BASE[@]}  gpu: ${GPU_PKGS[*]:-none}"
-sudo pacman -Syu --needed --noconfirm "${SHELL_PKGS[@]}" "${BASE[@]}" "${GPU_PKGS[@]}" \
-  || die "pacman failed (see above). Fix it and run ./install.sh again."
-mapfile -t miss < <(pacman -T "${SHELL_PKGS[@]}" "${BASE[@]}" "${GPU_PKGS[@]}" 2>/dev/null)
-(( ${#miss[@]} )) && die "still missing after pacman: ${miss[*]}. Install them and run ./install.sh again."
+mapfile -t NEED < <(pacman -T "${SHELL_PKGS[@]}" "${BASE[@]}" "${GPU_PKGS[@]}" 2>/dev/null)
+if (( ${#NEED[@]} )); then
+  # names the package database doesn't know: never synced (no db at all) or a typo
+  mapfile -t unknown < <(comm -23 <(printf '%s\n' "${NEED[@]}" | sort -u) <(pacman -Slq 2>/dev/null | sort -u))
+  (( ${#unknown[@]} )) && die "the package database doesn't know: ${unknown[*]}.
+       It was probably never synced. Update the system yourself (sudo pacman -Syu), then run ./install.sh again."
+  echo "  to install (${#NEED[@]}): ${NEED[*]}"
+  log=$(mktemp) rc=0
+  sudo pacman -S --needed --noconfirm "${NEED[@]}" 2>&1 | tee "$log" || rc=$?
+  if (( rc )); then
+    # the mirrors dropped the versions an old database lists: only a full upgrade fixes that (a bare -Sy would
+    # install new packages against old libraries, a partial upgrade)
+    grep -qE 'failed retrieving file|404' "$log" && die "the mirrors no longer have the versions your package database lists: it is older than they are.
+       Update the system yourself (sudo pacman -Syu), then run ./install.sh again."
+    die "pacman failed (see above). Fix it and run ./install.sh again."
+  fi
+  rm -f "$log"
+  mapfile -t miss < <(pacman -T "${NEED[@]}" 2>/dev/null)
+  (( ${#miss[@]} )) && die "still missing after pacman: ${miss[*]}. Install them and run ./install.sh again."
+else
+  echo "  everything is installed"
+fi
 if [[ ${NVIDIA:-} ]]; then
   warn "NVIDIA: nvidia-open needs a GTX 16xx / RTX 20xx or newer. For older cards install the matching driver yourself."
 fi

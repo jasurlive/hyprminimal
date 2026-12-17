@@ -56,15 +56,12 @@ case $cmd in
          echo $! > "$R/caffeine.pid"; fi ;;
   caffeine-state) R=${XDG_RUNTIME_DIR:-/tmp}/hyprminimal
                   [[ -f $R/caffeine.pid ]] && kill -0 "$(cat "$R/caffeine.pid")" 2>/dev/null && echo true || echo false ;;
-  nightlight)     read -r _ temp < "$DIR/.generated/nightlight" 2>/dev/null
-                  pkill -x hyprsunset || setsid -f hyprsunset -t "${temp:-4000}" >/dev/null 2>&1 ;;
   bluetooth)      # control center toggle: $1 = on | off. bluetoothctl hangs without bluetoothd
                   systemctl is-active -q bluetooth || exit 0
                   [[ ${1:-} == on ]] && exec timeout 2 bluetoothctl power on >/dev/null
                   exec timeout 2 bluetoothctl power off >/dev/null ;;
   bluetooth-state) systemctl is-active -q bluetooth && timeout 1 bluetoothctl show 2>/dev/null | grep -q "Powered: yes" \
                      && echo true || echo false ;;
-  nightlight-state) pgrep -x hyprsunset >/dev/null && echo true || echo false ;;
   settings)       # Super+I: toggle the Settings window (helpers/panels.c; started when it isn't running)
                   panels_call settings "[<'toggle'>]" && exit 0
                   exec "$DIR/bin/hyprminimal-settings" ;;

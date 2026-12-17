@@ -14,7 +14,7 @@
 // and timeout: .generated/notify.conf.
 // D-Bus (org.gtk.Actions on dev.hyprminimal.Panels, /dev/hyprminimal/Panels), used by bin/hyprminimal-msg:
 //   panel s       toggle a popup: calendar | battery | network | wifi | system | launcher | session | control
-//   settings s    Settings: toggle | a page (general, bar, notifications, startup, network, nightlight, keybinds, …)
+//   settings s    Settings: toggle | a page (general, bar, notifications, startup, network, keybinds, …)
 //   settings-close, bar-toggled (Super+M: save Bar → Hide bar)
 //   panel-close   close the open popup (Hyprland, on a click outside it)
 //   osd s         volume:+N | volume:-N | volume:mute | brightness:+N | brightness:-N

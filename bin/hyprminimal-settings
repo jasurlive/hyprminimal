@@ -2,7 +2,7 @@
 # hyprminimal settings: the Settings window is part of the resident panels program (helpers/panels.c).
 #   hyprminimal-settings                 open Settings on the page shown last
 #   hyprminimal-settings --page NAME     open on a page: general, bar, notifications, startup, network,
-#                                        nightlight, keybinds, system, about
+#                                        keybinds, system, about
 #   hyprminimal-settings --apply         regenerate .generated/* from settings.json (no window)
 #   hyprminimal-settings --toggle-bar    flip Bar → Hide bar and regenerate (Super+M signals waybar itself)
 DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"

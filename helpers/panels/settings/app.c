@@ -9,7 +9,6 @@ static SPage PAGES[] = {
      page_startup, NULL},
     {"network", "Network", "network-workgroup-symbolic", "network wifi wi-fi wireless ethernet wired lan cable hotspot tethering vpn "
      "wireguard openvpn airplane password internet connect ip dns", NULL, page_network, NULL},
-    {"nightlight", "Night Light", "night-light-symbolic", "night light temperature warm", NULL, page_nightlight, NULL},
     {"keybinds", "Keybinds", "input-keyboard-symbolic", "keybinds shortcuts keys hotkeys", NULL, page_keybinds, NULL},
     {"system", "System", "preferences-system-symbolic", "audio display network bluetooth shell restart", NULL, page_system, NULL},
     {"about", "About", "help-about-symbolic", "about version", NULL, page_about, NULL},

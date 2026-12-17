@@ -18,7 +18,6 @@ static const char *DEFAULTS_JSON =
     "     \"wifi\": true, \"bluetooth\": false, \"volume\": false, \"tray\": false, \"battery\": true,"
     "     \"network_speed\": false}},"
     " \"notifications\": {\"position\": \"top-right\", \"timeout\": 3},"
-    " \"nightlight\": {\"enabled\": false, \"temperature\": 4000},"
     // run once per login by `hyprminimal start` (.generated/startup): [{"command": str, "enabled": bool}]
     " \"startup\": {\"commands\": []}}";
 
@@ -702,10 +701,6 @@ static gboolean render(GError **err) {
     g_free(dc);
     g_string_free(nm, TRUE);
 
-    char *nl = g_strdup_printf("%s %d\n", cfg_bool("nightlight", "enabled") ? "on" : "off",
-                               (int)cfg_int("nightlight", "temperature"));
-    gen_write("nightlight", nl);   // bin/hyprminimal-msg nightlight, hyprminimal start
-    g_free(nl);
     g_free(font);
     return TRUE;
 }

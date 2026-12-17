@@ -6,7 +6,7 @@
 #define PARK "special:hyprminimal-settings"
 #define SETTINGS_APP_ID "dev.hyprminimal.Settings"
 
-enum { CH_BAR, CH_NOTIFY, CH_THEME, CH_NIGHT, CH_DESKTOP, CH_STARTUP, CH_N };
+enum { CH_BAR, CH_NOTIFY, CH_THEME, CH_DESKTOP, CH_STARTUP, CH_N };
 
 typedef struct {
     const char *id, *label, *icon, *words, *error_comp;   // error_comp: the part whose failure this page shows
@@ -213,20 +213,10 @@ static void reload_bar(void) {
     g_free(bin);
 }
 
-static void apply_nightlight(void) {
-    char *sh = cfg_bool("nightlight", "enabled")
-                   ? g_strdup_printf("pkill -x hyprsunset; sleep 0.2; exec hyprsunset -t %d", (int)cfg_int("nightlight", "temperature"))
-                   : g_strdup("pkill -x hyprsunset");
-    const char *argv[] = {"sh", "-c", sh, NULL};
-    spawn_quiet(argv);
-    g_free(sh);
-}
-
 static gboolean fire_change(gpointer d) {
     int what = GPOINTER_TO_INT(d);
     SW.pending[what] = 0;
     if (what == CH_BAR) reload_bar();
-    else if (what == CH_NIGHT) apply_nightlight();
     else if (what == CH_THEME) {
         // the popups and this window restyle from .generated/panels.css by themselves
         reload_bar();
@@ -648,31 +638,6 @@ static GtkWidget *page_startup(void) {
     SU.list = group_new(p, "Run at login", desc);
     g_free(desc); g_free(el); g_free(log);
     su_fill();
-    return sc;
-}
-
-// ---------------------------------------------------------------- Night light
-static char *kelvin(GtkScale *s, double v, gpointer d) { (void)s; (void)d; return g_strdup_printf("%.0f K", v); }
-static void temp_changed(GtkRange *r, gpointer d) {
-    (void)d;
-    cfg_set_int("nightlight", "temperature", (gint64)gtk_range_get_value(r));
-    changed(CH_NIGHT);
-}
-
-static GtkWidget *page_nightlight(void) {
-    GtkWidget *p, *sc = page_new(&p);
-    GtkWidget *g = group_new(p, "Night light", "Warmer colours to reduce eye strain (hyprsunset).");
-    cfg_switch(g, "Enabled", NULL, "nightlight", "enabled", CH_NIGHT);
-    GtkWidget *r = row_add(g, "Temperature", NULL);
-    GtkWidget *s = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 2500, 6500, 100);
-    gtk_range_set_value(GTK_RANGE(s), cfg_int("nightlight", "temperature"));
-    gtk_widget_set_size_request(s, 280, -1);
-    gtk_scale_set_draw_value(GTK_SCALE(s), TRUE);
-    gtk_scale_set_value_pos(GTK_SCALE(s), GTK_POS_LEFT);
-    gtk_scale_set_format_value_func(GTK_SCALE(s), kelvin, NULL, NULL);
-    gtk_widget_set_cursor_from_name(s, "pointer");
-    g_signal_connect(s, "value-changed", G_CALLBACK(temp_changed), NULL);
-    row_suffix(r, s);
     return sc;
 }
 

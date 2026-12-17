@@ -1,7 +1,8 @@
 # hyprminimal
 
 Hyprland theme for endless typing and coding.
-No wallpaper, no blur, no animations. Official pacman packages only.
+No wallpaper, no blur, no animations. Official pacman packages only, and no system upgrade needed:
+the installer adds only what is missing.
 
 Running: Hyprland, waybar and one small C program (`panels`) for popups, notifications, OSD, launcher and
 session menu. hyprlock starts only when you lock the screen.

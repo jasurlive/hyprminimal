@@ -93,7 +93,7 @@ These work on the lock screen too. Volume and brightness step 1% per tap and spe
 
 | Key | Does |
 |---|---|
-| 1–7 | System toggles |
+| 1–6 | System toggles |
 | K | Play / pause |
 | C | Clear all notifications |
 | X | Expand / collapse the notifications |
