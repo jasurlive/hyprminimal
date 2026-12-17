@@ -2745,7 +2745,22 @@ static void act_settings(GSimpleAction *a, GVariant *v, gpointer d) {
     else settings_present(s);
 }
 static void act_settings_close(GSimpleAction *a, GVariant *v, gpointer d) { (void)a; (void)v; (void)d; if (SW.shown) settings_hide(); }
-static void act_bar_toggled(GSimpleAction *a, GVariant *v, gpointer d) { (void)a; (void)v; (void)d; settings_bar_toggled(); }
+// Super+M: waybar already hid/showed itself (SIGUSR1). Remembering it (save + render, ~0.1 s, and the clock
+// strip rebuilt from clock_zone.json) waits until the presses stop: each press restarts the wait, so pressing
+// many times in a row never saves or rebuilds anything in between. An even number of presses cancels out.
+static guint bar_pending, bar_timer;
+static gboolean bar_save_later(gpointer d) {
+    (void)d;
+    if (bar_pending % 2) settings_bar_toggled();
+    bar_pending = bar_timer = 0;
+    return G_SOURCE_REMOVE;
+}
+static void act_bar_toggled(GSimpleAction *a, GVariant *v, gpointer d) {
+    (void)a; (void)v; (void)d;
+    bar_pending++;
+    if (bar_timer) g_source_remove(bar_timer);
+    bar_timer = g_timeout_add(700, bar_save_later, NULL);
+}
 
 static void startup(GApplication *a, gpointer d) {
     (void)d;

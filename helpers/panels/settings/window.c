@@ -1,7 +1,7 @@
 // The Settings window (Super+I): one more window of this resident program, so it opens instantly and costs
 // little. Closing parks it on a special workspace nothing shows (Hyprland keeps it mapped, sends it no frames):
-// the next Super+I only moves it back. hypr/layerrules.lua floats and centres it (class dev.hyprminimal.Settings)
-// and closes it on a click outside (bin/hyprminimal-msg settings-close).
+// the next Super+I only moves it back. hypr/layerrules.lua floats and centres it (class dev.hyprminimal.Settings).
+// An ordinary window: a click outside it goes to what was clicked; Esc, Super+I or its close button close it.
 
 #define PARK "special:hyprminimal-settings"
 #define SETTINGS_APP_ID "dev.hyprminimal.Settings"

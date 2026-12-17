@@ -15,6 +15,11 @@ window#waybar {
   color: @on_surface;
   border-radius: 5px;
 }
+/* hidden (Super+M, waybar SIGUSR1): waybar keeps the surface on the bottom layer and only repaints what
+   changes, so parts of the bar stayed drawn, visible on an empty workspace. Clearing everything here
+   makes GTK repaint the whole bar at once: nothing is left behind. */
+window#waybar.mode-invisible, window#waybar.hidden { background: transparent; }
+window#waybar.mode-invisible > *, window#waybar.hidden > * { opacity: 0; }
 .modules-left  { margin-left: 9px; }
 .modules-right { margin-right: 9px; }
 

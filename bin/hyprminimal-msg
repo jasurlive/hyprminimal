@@ -37,7 +37,7 @@ case $cmd in
                     "helpers/panels.c isn't built yet: run hyprminimal restart (needs gcc, gtk4, gtk4-layer-shell)" ;;
   panel-close)    # close the open bar popup (sent by Hyprland on a click outside it, see hypr/layerrules.lua)
                   panels_call panel-close "[]" ;;
-  settings-close) # hide the Settings window (Hyprland, on a click outside it: hypr/layerrules.lua)
+  settings-close) # hide the Settings window
                   panels_call settings-close "[]" ;;
   media)
     case ${1:-toggle} in toggle) exec playerctl play-pause ;; *) exec playerctl "$1" ;; esac ;;
