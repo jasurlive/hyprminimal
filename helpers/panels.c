@@ -1147,15 +1147,18 @@ static Panel network = {.kind = "network", .width_em = 24.5, .interval_ms = 1000
 // Nearby networks: click a saved or open one to join it; a new secured one asks for its password inline.
 // R scans again, W switches Wi-Fi on/off. The password goes to nmcli on stdin (--ask), never in argv,
 // where any user could read it with ps while nmcli runs.
+// Right click on a saved network: Connect / Disconnect · Change password · Forget, inline under its name.
 typedef struct { char *ssid, *uuid; int signal; gboolean secure, inuse; } WNet;
 typedef struct { gboolean ok, radio; GPtrArray *nets; } WScan;
-typedef struct { char *ssid, *uuid, *pw; } WJoin;
+enum { WOP_JOIN, WOP_DOWN, WOP_PSK, WOP_FORGET };
+typedef struct { char *ssid, *uuid, *pw; int op; gboolean inuse; } WJoin;
 typedef struct { gboolean ok; char *err; } WResult;
 
 static struct {
     GtkWidget *scan, *sw, *status, *list;
     gboolean sync, busy, scanning, loading;
     guint gen, later;
+    char *open_uuid;   // the saved network whose right-click options are open (kept across reloads)
 } W;
 
 static void wnet_free(gpointer d) {
@@ -1314,6 +1317,105 @@ static void on_pw_activate(GtkWidget *e, gpointer row) {
     if (n && pw && *pw) wifi_join(n, pw);
 }
 
+static void wifi_op(WNet *n, int op, const char *pw);
+
+static void wifi_options_show(GtkWidget *row, gboolean show) {
+    GtkWidget *acts = g_object_get_data(G_OBJECT(row), "acts"), *pw = g_object_get_data(G_OBJECT(row), "newpw"),
+              *forget = g_object_get_data(G_OBJECT(row), "forget");
+    if (!acts) return;
+    gtk_widget_set_visible(acts, show);
+    if (!show) {
+        gtk_editable_set_text(GTK_EDITABLE(pw), "");
+        gtk_widget_set_visible(pw, FALSE);
+        gtk_button_set_label(GTK_BUTTON(forget), "Forget");
+        gtk_widget_remove_css_class(forget, "danger");
+    }
+}
+
+static void on_wifi_menu(GtkGestureClick *g, int n_press, double x, double y, gpointer row) {
+    (void)n_press; (void)x; (void)y;
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+    WNet *n = g_object_get_data(G_OBJECT(row), "net");
+    GtkWidget *acts = g_object_get_data(G_OBJECT(row), "acts");
+    if (!n || !acts) return;
+    gboolean show = !gtk_widget_get_visible(acts);
+    for (GtkWidget *r = gtk_widget_get_first_child(W.list); r; r = gtk_widget_get_next_sibling(r))
+        if (r != row) wifi_options_show(r, FALSE);   // one open at a time
+    wifi_options_show(row, show);
+    g_free(W.open_uuid);
+    W.open_uuid = show ? g_strdup(n->uuid) : NULL;
+}
+
+static void on_wifi_opt_conn(GtkButton *b, gpointer row) {
+    (void)b;
+    WNet *n = g_object_get_data(G_OBJECT(row), "net");
+    if (n) wifi_op(n, n->inuse ? WOP_DOWN : WOP_JOIN, NULL);
+}
+
+static void on_wifi_opt_pw(GtkButton *b, gpointer row) {
+    (void)b;
+    GtkWidget *pw = g_object_get_data(G_OBJECT(row), "newpw");
+    gboolean show = !gtk_widget_get_visible(pw);
+    gtk_widget_set_visible(pw, show);
+    if (show) gtk_widget_grab_focus(pw); else gtk_editable_set_text(GTK_EDITABLE(pw), "");
+}
+
+static void on_wifi_newpw(GtkWidget *e, gpointer row) {
+    WNet *n = g_object_get_data(G_OBJECT(row), "net");
+    const char *pw = gtk_editable_get_text(GTK_EDITABLE(e));
+    glong len = g_utf8_strlen(pw, -1);
+    if (!n) return;
+    if (len < 8 || len > 63) { wifi_status("Wi-Fi passwords are 8 to 63 characters."); return; }
+    if (*pw == ' ' || pw[strlen(pw) - 1] == ' ') { wifi_status("The password can't start or end with a space."); return; }
+    wifi_op(n, WOP_PSK, pw);
+    gtk_editable_set_text(GTK_EDITABLE(e), "");
+}
+
+static void on_wifi_opt_forget(GtkButton *b, gpointer row) {   // first click asks, second forgets
+    WNet *n = g_object_get_data(G_OBJECT(row), "net");
+    if (!n) return;
+    if (!gtk_widget_has_css_class(GTK_WIDGET(b), "danger")) {
+        gtk_button_set_label(b, "Forget? Click again");
+        gtk_widget_add_css_class(GTK_WIDGET(b), "danger");
+        return;
+    }
+    wifi_op(n, WOP_FORGET, NULL);
+}
+
+static GtkWidget *wifi_opt_btn(GtkWidget *box, const char *label, GCallback cb, GtkWidget *row) {
+    GtkWidget *b = gtk_button_new_with_label(label);
+    gtk_widget_add_css_class(b, "wifi-opt");
+    gtk_widget_set_cursor_from_name(b, "pointer");
+    g_signal_connect(b, "clicked", cb, row);
+    gtk_box_append(GTK_BOX(box), b);
+    return b;
+}
+
+static void wifi_row_options(GtkWidget *row, GtkWidget *col, WNet *n) {
+    GtkWidget *acts = VBOX(0, NULL), *btns = HBOX(6, "wifi-opts");
+    wifi_opt_btn(btns, n->inuse ? "Disconnect" : "Connect", G_CALLBACK(on_wifi_opt_conn), row);
+    if (n->secure) wifi_opt_btn(btns, "Change password", G_CALLBACK(on_wifi_opt_pw), row);
+    GtkWidget *forget = wifi_opt_btn(btns, "Forget", G_CALLBACK(on_wifi_opt_forget), row);
+    gtk_box_append(GTK_BOX(acts), btns);
+    GtkWidget *pw = gtk_password_entry_new();
+    gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(pw), TRUE);
+    g_object_set(pw, "placeholder-text", "New password, then Enter", NULL);
+    gtk_widget_add_css_class(pw, "wifi-pw");
+    g_signal_connect(pw, "activate", G_CALLBACK(on_wifi_newpw), row);
+    gtk_widget_set_visible(pw, FALSE);
+    gtk_box_append(GTK_BOX(acts), pw);
+    gtk_box_append(GTK_BOX(col), acts);
+    g_object_set_data(G_OBJECT(row), "acts", acts);
+    g_object_set_data(G_OBJECT(row), "newpw", pw);
+    g_object_set_data(G_OBJECT(row), "forget", forget);
+    gtk_widget_set_visible(acts, W.open_uuid && !g_strcmp0(W.open_uuid, n->uuid));
+    GtkGesture *g = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(g), GDK_BUTTON_SECONDARY);
+    g_signal_connect(g, "pressed", G_CALLBACK(on_wifi_menu), row);
+    gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(g));
+    gtk_widget_set_tooltip_text(row, "Right-click for options");
+}
+
 static GtkWidget *wifi_row(WNet *src) {
     WNet *n = g_new0(WNet, 1);
     *n = *src;
@@ -1352,6 +1454,7 @@ static GtkWidget *wifi_row(WNet *src) {
         gtk_box_append(GTK_BOX(col), pw);
         g_object_set_data(G_OBJECT(row), "pw", pw);
     }
+    if (n->uuid) wifi_row_options(row, col, n);
     if (n->inuse) gtk_widget_add_css_class(row, "on");
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), col);
     return row;
@@ -1370,6 +1473,10 @@ static void wifi_show(WScan *r) {
     gtk_switch_set_active(GTK_SWITCH(W.sw), r->radio);
     W.sync = FALSE;
     if (!W.busy) wifi_status(!r->radio ? "Wi-Fi is off" : r->nets->len ? NULL : "No networks found");
+    for (GtkWidget *row = gtk_widget_get_first_child(W.list); row; row = gtk_widget_get_next_sibling(row)) {
+        GtkWidget *pw = g_object_get_data(G_OBJECT(row), "newpw");   // a new password is being typed: keep the list
+        if (pw && gtk_widget_get_visible(pw) && *gtk_editable_get_text(GTK_EDITABLE(pw))) return;
+    }
     gtk_list_box_remove_all(GTK_LIST_BOX(W.list));
     for (guint i = 0; i < MIN(r->nets->len, 15); i++)
         gtk_list_box_append(GTK_LIST_BOX(W.list), wifi_row(g_ptr_array_index(r->nets, i)));
@@ -1406,7 +1513,30 @@ static void wifi_join_work(GTask *t, gpointer s, gpointer d, GCancellable *c) {
     WJoin *j = g_task_get_task_data(t);
     WResult *r = g_new0(WResult, 1);
     char *err = NULL, *input = NULL;
-    if (j->uuid && !j->pw) {
+    if (j->op == WOP_DOWN) {
+        char *argv[] = {"timeout", "15", "nmcli", "connection", "down", j->uuid, NULL};
+        r->ok = run_with_input(argv, NULL, NULL, &err);
+    } else if (j->op == WOP_FORGET) {
+        char *argv[] = {"timeout", "15", "nmcli", "connection", "delete", j->uuid, NULL};
+        r->ok = run_with_input(argv, NULL, NULL, &err);
+    } else if (j->op == WOP_PSK) {
+        // nmcli's editor reads the password from stdin; psk-flags 0 stores it with the profile, replacing one
+        // a keyring or agent kept
+        char *argv[] = {"timeout", "15", "nmcli", "connection", "edit", "uuid", j->uuid, NULL}, *out = NULL;
+        input = g_strdup_printf("set 802-11-wireless-security.psk-flags 0\nset 802-11-wireless-security.psk %s\n"
+                                "save persistent\nquit\n", j->pw);
+        r->ok = run_with_input(argv, input, &out, &err) && out && strstr(out, "successfully updated");
+        if (!r->ok && out && !(err && *err)) { g_free(err); err = g_strdup("couldn't save the password"); }
+        if (out) explicit_bzero(out, strlen(out));   // the editor echoes what it read
+        g_free(out);
+        explicit_bzero(input, strlen(input));
+        g_free(input);
+        if (r->ok && j->inuse) {   // reconnect so the new password is used now
+            char *up[] = {"timeout", "40", "nmcli", "connection", "up", j->uuid, NULL};
+            g_free(err); err = NULL;
+            r->ok = run_with_input(up, NULL, NULL, &err);
+        }
+    } else if (j->uuid && !j->pw) {
         char *argv[] = {"timeout", "40", "nmcli", "connection", "up", j->uuid, NULL};
         r->ok = run_with_input(argv, NULL, NULL, &err);
     } else if (j->pw) {
@@ -1440,8 +1570,12 @@ static void wifi_join_done(GObject *src, GAsyncResult *res, gpointer data) {
     WJoin *j = g_task_get_task_data(G_TASK(res));
     W.busy = FALSE;
     if (GPOINTER_TO_UINT(data) == W.gen) {
-        char *s = r && r->ok ? g_strdup_printf("Connected to %s", j->ssid)
-                             : g_strdup_printf("Couldn't connect: %s", r && r->err ? r->err : "unknown error");
+        static const char *done[] = {"Connected to %s", "Disconnected from %s", "Password saved for %s", "Forgot %s"};
+        static const char *fail[] = {"Couldn't connect: %s", "Couldn't disconnect: %s", "Couldn't save the password: %s",
+                                     "Couldn't forget it: %s"};
+        char *s = r && r->ok ? g_strdup_printf(done[j->op], j->ssid)
+                             : g_strdup_printf(fail[j->op], r && r->err ? r->err : "unknown error");
+        if (r && r->ok && j->op == WOP_FORGET) g_clear_pointer(&W.open_uuid, g_free);
         wifi_status(s);
         g_free(s);
         wifi_load(FALSE);
@@ -1449,14 +1583,19 @@ static void wifi_join_done(GObject *src, GAsyncResult *res, gpointer data) {
     if (r) wres_free(r);
 }
 
-static void wifi_join(WNet *n, const char *pw) {
+static void wifi_join(WNet *n, const char *pw) { wifi_op(n, WOP_JOIN, pw); }
+
+static void wifi_op(WNet *n, int op, const char *pw) {
     if (W.busy) return;
     W.busy = TRUE;
     WJoin *j = g_new0(WJoin, 1);
+    j->op = op;
+    j->inuse = n->inuse;
     j->ssid = g_strdup(n->ssid);
-    j->uuid = pw ? NULL : g_strdup(n->uuid);
+    j->uuid = op == WOP_JOIN && pw ? NULL : g_strdup(n->uuid);
     j->pw = pw ? g_strdup(pw) : NULL;
-    char *s = g_strdup_printf("Connecting to %s…", n->ssid);
+    static const char *doing[] = {"Connecting to %s…", "Disconnecting from %s…", "Saving the password for %s…", "Forgetting %s…"};
+    char *s = g_strdup_printf(doing[op], n->ssid);
     wifi_status(s);
     g_free(s);
     GTask *t = g_task_new(NULL, NULL, wifi_join_done, GUINT_TO_POINTER(W.gen));
@@ -1558,9 +1697,11 @@ static void wifi_closed(Panel *p) {
     (void)p;
     W.gen++;                        // results still on their way are dropped
     if (W.later) { g_source_remove(W.later); W.later = 0; }
+    g_clear_pointer(&W.open_uuid, g_free);
     for (GtkWidget *r = gtk_widget_get_first_child(W.list); r; r = gtk_widget_get_next_sibling(r)) {
         GtkWidget *pw = g_object_get_data(G_OBJECT(r), "pw");   // don't keep a typed password around
         if (pw) gtk_editable_set_text(GTK_EDITABLE(pw), "");
+        wifi_options_show(r, FALSE);
     }
 }
 

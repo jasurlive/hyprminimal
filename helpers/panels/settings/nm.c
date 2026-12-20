@@ -555,7 +555,7 @@ static gboolean nm_set_psk(const char *uuid, const char *psk, char **err) {
         return FALSE;
     }
     char *argv[] = {"nmcli", "connection", "edit", "uuid", (char *)uuid, NULL}, *e = NULL;
-    char *in = g_strdup_printf("set 802-11-wireless-security.psk %s\nsave persistent\nquit\n", psk);
+    char *in = g_strdup_printf("set 802-11-wireless-security.psk-flags 0\nset 802-11-wireless-security.psk %s\nsave persistent\nquit\n", psk);
     gboolean ok = nm_run(15, argv, in, NULL, &e) && strstr(e, "successfully updated");
     explicit_bzero(in, strlen(in));
     g_free(in);

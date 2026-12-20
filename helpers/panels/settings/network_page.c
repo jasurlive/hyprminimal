@@ -374,13 +374,25 @@ static void join_activate(GtkWidget *w, gpointer d) {   // saved or open network
 
 static GtkWidget *signal_icon(int signal) { return gtk_image_new_from_icon_name(SIGNAL_ICONS[MIN(4, MAX(0, signal) / 20)]); }
 
+static GtkWidget *saved_expander(GtkWidget *list, const NmConn *c, const char *title, const char *sub);
+static void conn_up(GtkButton *b, gpointer uuid) {
+    (void)b;
+    Job *j = job_new("Connected");
+    job_nmcli(j, 40, "connection", "up", (char *)uuid, NULL);
+    np_act("Connecting…", j);
+}
+
 static GtkWidget *nearby_row(GtkWidget *list, NmAp *n, NmConn *saved) {
     GtkWidget *out;
     gboolean secured = *n->sec && strcmp(n->sec, "--");
     GString *sub = g_string_new(n->band);
     g_string_append_printf(sub, "%s%s", sub->len ? " · " : "", secured ? n->sec : "Open");
     if (saved) g_string_append(sub, " · Saved");
-    if (saved || !secured) {
+    if (saved) {   // expands to its settings, so its password can be changed before (re)joining
+        out = saved_expander(list, saved, n->ssid, sub->str);
+        row_prefix(out, signal_icon(n->signal));
+        row_suffix(out, small_btn("Connect", G_CALLBACK(conn_up), g_strdup(saved->uuid)));
+    } else if (!secured) {
         GtkWidget *r = row_add(list, n->ssid, sub->str);
         row_prefix(r, signal_icon(n->signal));
         GtkWidget *go = gtk_image_new_from_icon_name("go-next-symbolic");
@@ -388,7 +400,6 @@ static GtkWidget *nearby_row(GtkWidget *list, NmAp *n, NmConn *saved) {
         row_suffix(r, go);
         Join *j = g_new0(Join, 1);
         j->ssid = g_strdup(n->ssid);
-        j->uuid = saved ? g_strdup(saved->uuid) : NULL;
         g_object_set_data_full(G_OBJECT(r), "hm-join", j, join_free);
         row_on_activate(r, join_activate, j);
         out = r;
@@ -428,28 +439,36 @@ static void saved_free(gpointer p) { SavedRow *s = p; cref_free(s->c); g_free(s)
 static void saved_psk_done(GObject *src, GAsyncResult *res, gpointer d) {
     (void)src;
     GtkWidget *row = d;
-    char *psk = g_task_propagate_pointer(G_TASK(res), NULL);
+    char *got = g_task_propagate_pointer(G_TASK(res), NULL), *nl = got ? strchr(got, '\n') : NULL;
+    const char *psk = nl ? nl + 1 : "";
+    if (nl) *nl = '\0';
+    gboolean wpa = got && (!strcmp(got, "wpa-psk") || !strcmp(got, "sae"));   // got: key-mgmt
     SavedRow *s = g_object_get_data(G_OBJECT(row), "hm-saved");
     if (s && gtk_widget_get_parent(row)) {   // still on the page
         GtkWidget *inner = expander_list(row);
-        NmConn c = {.uuid = s->c->uuid, .name = s->c->name, .type = s->c->type, .dev = s->c->dev, .psk = psk ? psk : "",
+        NmConn c = {.uuid = s->c->uuid, .name = s->c->name, .type = s->c->type, .dev = s->c->dev, .psk = (char *)psk,
                     .active = s->c->active};
         for (guint i = 0; NP.d && i < NP.d->saved->len; i++) {
             NmConn *x = g_ptr_array_index(NP.d->saved, i);
             if (!strcmp(x->uuid, c.uuid)) c.autoconnect = x->autoconnect;
         }
-        if (psk && *psk) password_row(inner, &c);
+        if (*psk || wpa) password_row(inner, &c);
         auto_row(inner, &c);
         advanced_row(inner, &c);
         forget_row(inner, &c);
     }
-    g_free(psk);
+    if (nl) explicit_bzero(nl + 1, strlen(nl + 1));
+    g_free(got);
     g_object_unref(row);
 }
 
 static void psk_work(GTask *t, gpointer s, gpointer d, GCancellable *c) {
     (void)s; (void)c;
-    g_task_return_pointer(t, nm_out("-s", "-g", "802-11-wireless-security.psk", "connection", "show", (char *)d, NULL), g_free);
+    char *km = nm_out("-g", "802-11-wireless-security.key-mgmt", "connection", "show", (char *)d, NULL);
+    char *psk = nm_out("-s", "-g", "802-11-wireless-security.psk", "connection", "show", (char *)d, NULL);
+    g_task_return_pointer(t, g_strdup_printf("%s\n%s", km, psk), g_free);
+    explicit_bzero(psk, strlen(psk));
+    g_free(km); g_free(psk);
 }
 
 static void saved_opened(GtkWidget *row, gpointer d) {
@@ -460,6 +479,16 @@ static void saved_opened(GtkWidget *row, gpointer d) {
     g_task_set_task_data(t, g_strdup(s->c->uuid), g_free);
     g_task_run_in_thread(t, psk_work);
     g_object_unref(t);
+}
+
+// a saved Wi-Fi network's row: password, autoconnect, advanced and forget load when it is first opened
+static GtkWidget *saved_expander(GtkWidget *list, const NmConn *c, const char *title, const char *sub) {
+    GtkWidget *x = expander_row(list, title, sub, TRUE);
+    SavedRow *s = g_new0(SavedRow, 1);
+    s->c = cref(c);
+    g_object_set_data_full(G_OBJECT(x), "hm-saved", s, saved_free);
+    expander_on_open(x, saved_opened, s);
+    return x;
 }
 
 // "Show all (N)" / "Show less" over the rows in extra; *all (NP.saved_all, NP.nearby_all) survives reloads
@@ -511,7 +540,8 @@ static void render_wifi(NmState *d) {
         row_prefix(x, signal_icon(here ? here->signal : 0));
         row_suffix(x, small_btn("Disconnect", G_CALLBACK(conn_down), g_strdup(a->uuid)));
         GtkWidget *in = expander_list(x);
-        if (*a->psk) password_row(in, a);
+        gboolean wpa = here && (strstr(here->sec, "WPA") || strstr(here->sec, "SAE")) && !strstr(here->sec, "802.1X");
+        if (*a->psk || wpa) password_row(in, a);
         details_rows(in, a->details);
         auto_row(in, a);
         advanced_row(in, a);
@@ -550,12 +580,8 @@ static void render_wifi(NmState *d) {
         for (guint i = 0; i < saved->len; i++) {
             NmConn *c = g_ptr_array_index(saved, i);
             char *ago = nm_ago(c->ts);
-            GtkWidget *x = expander_row(g, c->name, ago, TRUE);
+            GtkWidget *x = saved_expander(g, c, c->name, ago);
             g_free(ago);
-            SavedRow *s = g_new0(SavedRow, 1);
-            s->c = cref(c);
-            g_object_set_data_full(G_OBJECT(x), "hm-saved", s, saved_free);
-            expander_on_open(x, saved_opened, s);
             if (i >= NM_SAVED_SHOWN) g_ptr_array_add(extra, x);
         }
         more_button(g, extra, saved->len, &NP.saved_all);   // only the most recent few by default

@@ -111,3 +111,5 @@ Each key is shown as a keycap next to what it does. Esc closes any popup.
 ## Mouse
 
 Clicking anywhere outside an open bar popup closes it.
+
+In the Wi-Fi networks popup, right-click a saved network for Connect / Disconnect, Change password and Forget.

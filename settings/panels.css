@@ -71,6 +71,10 @@ window.hyprminimal-clickzone { background: rgba(0, 0, 0, 0.01); }   /* needs rea
 .panel .card.hotspot.on .hs-icon { color: #7a88cf; }
 .panel .hs-error { color: #d7729f; }
 .panel .wifi-pw { margin-top: 8px; background: #2c314a; border: 1px solid #4b517a; border-radius: 8px; padding: 4px 10px; }
+.panel .wifi-opts { margin-top: 8px; }
+.panel button.wifi-opt { padding: 3px 10px; min-height: 0; border-radius: 8px; background: #2c314a; border: 1px solid #4b517a; color: #c0caf5; box-shadow: none; }
+.panel button.wifi-opt:hover { background: rgba(122, 136, 207, 0.18); }
+.panel button.wifi-opt.danger { color: #f7768e; border-color: #f7768e; }
 /* launcher (Super+R) and session menu (Super+Esc): helpers/panels.c */
 .panel.launcher { padding: 14px; }
 .panel .launcher-input { background: #2c314a; border: 1px solid #4b517a; padding: 10px 14px; }
