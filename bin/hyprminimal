@@ -48,10 +48,20 @@ notify() {  # urgency title body
 # rendered config file to start NAME with: the last working copy while NAME is in fallback
 cfg() { local c=$1 f=$2; [[ -e $RUN/fallback/$c && -f $GOOD/$f ]] && echo "$GOOD/$f" || echo "$GEN/$f"; }
 
-set_error() {   # NAME message: remember the failure and refresh the bar's error pill
-  mkdir -p "$ERR"; printf '%s\n' "$2" >"$ERR/$1"; pkill -RTMIN+9 -x waybar
+# Refresh the bar's error pill. Only a bar that already handles the signal (SigCgt, bit 34+9-1): one still
+# loading would be killed by it, and reads the errors when it is up anyway.
+refresh_pill() {
+  local p mask
+  for p in $(pgrep -x waybar); do
+    mask=$(awk '/^SigCgt:/ {print $2}' "/proc/$p/status" 2>/dev/null)
+    [[ $mask ]] && (( (0x$mask >> ($(kill -l RTMIN) + 8)) & 1 )) && kill -s RTMIN+9 "$p" 2>/dev/null
+  done
+  return 0
 }
-clear_error() { [[ -e $ERR/$1 ]] && { rm -f "$ERR/$1"; pkill -RTMIN+9 -x waybar; }; return 0; }
+set_error() {   # NAME message: remember the failure and refresh the bar's error pill
+  mkdir -p "$ERR"; printf '%s\n' "$2" >"$ERR/$1"; refresh_pill
+}
+clear_error() { [[ -e $ERR/$1 ]] && { rm -f "$ERR/$1"; refresh_pill; }; return 0; }
 
 # A layer surface that maps while a window is already fullscreen is drawn ON TOP of it (Hyprland 0.57):
 # a bar (re)started then (login race with an autostarted fullscreen app, Settings apply, watchdog restart)
@@ -72,6 +82,9 @@ start_one() {   # start a single component (not running already)
   case $1 in
     waybar)
       spawn waybar waybar -c "$(cfg waybar waybar.json)" -s "$(cfg waybar waybar.css)"
+      # setsid -f returns before the exec: until then pgrep/pkill -x waybar can't see it, and the next
+      # respawn or the watchdog would take it for dead
+      for _ in $(seq 50); do pgrep -x waybar >/dev/null && break; sleep 0.02; done
       refullscreen_after_bar ;;
     panels)
       build_report   # respawn after an edit runs the new code (nothing to do when it is up to date)
@@ -131,7 +144,9 @@ panels_quit() {
 }
 
 restart_one() { stop_one "$1"; start_one "$1"; }
-ensure_one() { pgrep -x "$1" >/dev/null && return 1; start_one "$1"; }
+respawn_one() {   # new settings: try them (the watchdog falls back if they fail)
+  rm -f "$RUN/fallback/$1"; clear_error "$1"; restart_one "$1"
+}
 
 # one component at a time: settings reloads and the watchdog never start it twice
 with_lock() {
@@ -141,6 +156,7 @@ with_lock() {
   exec {LOCKFD}>&-; LOCKFD=""
   return $rc
 }
+unlock() { exec {LOCKFD}>&-; LOCKFD=""; }
 
 # last meaningful error line of a component's log (skips GTK theme noise)
 why() {
@@ -196,12 +212,16 @@ watchdog() {
       [[ ${gave[$c]:-} ]] && continue
       again=1
       # being restarted right now (Settings applying new values holds its lock): not a crash
-      flock -n "$RUN/$c.lock" true 2>/dev/null || continue
+      # The lock is held until it is dealt with, and the scan above may be older than a restart that just
+      # finished: look again now that nobody else can restart it.
+      exec {LOCKFD}>"$RUN/$c.lock"
+      flock -n "$LOCKFD" || { unlock; continue; }
+      pgrep -x "$c" >/dev/null && { unlock; continue; }
       reason=$(why "$c")
       if [[ ! -e $RUN/fallback/$c ]] && config_changed "$c"; then
         mkdir -p "$RUN/fallback"; touch "$RUN/fallback/$c"
         set_error "$c" "$reason — running on your last working settings"
-        with_lock "$c" ensure_one "$c"
+        start_one "$c"; unlock
         notify critical "${NAME[$c]} failed on the new settings" \
           "$reason
 Went back to the last working settings; the rest of hyprminimal is unaffected. ${FIX[$c]}"
@@ -211,7 +231,7 @@ Went back to the last working settings; the rest of hyprminimal is unaffected. $
       for t0 in ${hits[$c]:-}; do (( now - t0 < 60 )) && recent+=("$t0"); done
       recent+=("$now"); hits[$c]="${recent[*]}"
       if (( ${#recent[@]} >= 3 )); then
-        gave[$c]=1
+        gave[$c]=1; unlock
         set_error "$c" "$reason — stopped after 3 crashes"
         notify critical "${NAME[$c]} keeps crashing, stopped restarting it" \
           "$reason
@@ -219,7 +239,7 @@ ${FIX[$c]}
 Log: $RUN/${LOG[$c]}.log — after fixing run: hyprminimal restart"
         continue
       fi
-      with_lock "$c" ensure_one "$c" || continue   # 1 = someone restarted it meanwhile
+      start_one "$c"; unlock
       sleep 1
       if pgrep -x "$c" >/dev/null; then
         notify normal "${NAME[$c]} stopped, restarted it" "$reason"
@@ -312,8 +332,7 @@ case ${1:-} in
   respawn)
     [[ -e $RUN/active ]] || exit 0
     c=${2:-}; [[ -n ${LOG[$c]:-} ]] || { echo "usage: hyprminimal respawn ${COMPONENTS[*]}"; exit 2; }
-    rm -f "$RUN/fallback/$c"; clear_error "$c"   # new settings: try them (the watchdog falls back if they fail)
-    with_lock "$c" restart_one "$c"
+    with_lock "$c" respawn_one "$c"
     ;;
   watchdog) watchdog ;;
   build)
