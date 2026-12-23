@@ -492,14 +492,12 @@ static char *read_repo(const char *rel) {
     return t;
 }
 
-// a repo stylesheet recoloured for the theme, without its @import of colors/palette.css
+// a repo stylesheet recoloured for the theme
 static char *themed_css(const char *rel, const char *th) {
     char *t = read_repo(rel);
     if (!t) return g_strdup("");
-    GRegex *re = g_regex_new("^@import \"\\.\\./colors/palette\\.css\";\\n", G_REGEX_MULTILINE, 0, NULL);
-    char *a = g_regex_replace_literal(re, t, -1, 0, "", 0, NULL), *b = recolor(a, th), *c = g_strconcat(b, "\n", NULL);
-    g_regex_unref(re);
-    g_free(t); g_free(a); g_free(b);
+    char *b = recolor(t, th), *c = g_strconcat(b, "\n", NULL);
+    g_free(t); g_free(b);
     return c;
 }
 
@@ -605,18 +603,7 @@ static gboolean render(GError **err) {
         pal, style, font, T, W, C, W, I, (int)rint(T * 0.8), W, (int)rint(I * 1.2), (int)rint(I * 1.2),
         MAX(4, (int)rint(I * 0.25)), (int)rint(I * 2.6), (int)rint(I * 0.85), bat, fixed);
     gen_write("waybar.css", wcss);
-    g_free(wcss); g_free(style); g_free(bat); g_free(fixed);
-
-    // where the date + clock sit on the bar, for the calendar's click area (helpers/panels.c)
-    int parts = 0, width = 0;
-    if (cfg_bool("bar.widgets", "date")) { width += text_px(clock_on ? "88.88 Wed |" : "88.88 Wed", font, T, W); parts++; }
-    if (clock_on) { width += text_px(h24 ? "88:88" : "88:88 PM", font, C, W); parts++; }
-    width += 10 * MAX(0, parts - 1);   // waybar config "spacing"
-    // bar hidden: no strip at all (width 0 = panels.c makes none), or clicks there would open the calendar
-    char *zone = g_strdup_printf("{\"position\": \"top\", \"height\": %d, \"margin\": 4, \"width\": %d, \"offset\": 0}\n",
-                                 BAR_HEIGHT, parts && !cfg_bool("bar", "hidden") ? width + 24 : 0);
-    gen_write("clock_zone.json", zone);
-    g_free(zone);
+    g_free(wcss); g_free(pal); g_free(style); g_free(bat); g_free(fixed);
 
     // notifications (helpers/panels.c watches this file): popup corner and seconds on screen
     int timeout = cfg_int("notifications", "timeout");
@@ -666,12 +653,10 @@ static gboolean render(GError **err) {
     gen_write("startup", su->str);
     g_string_free(su, TRUE);
 
-    // everything else that follows the theme: palette, terminal, Hyprland borders, media icons
-    char *tl = g_strdup_printf("%s dark\n", th);
+    // everything else that follows the theme: terminal, Hyprland borders, media icons
+    char *tl = g_strdup_printf("%s\n", th);
     gen_write("theme", tl);
     g_free(tl);
-    gen_write("palette.css", pal);
-    g_free(pal);
     char *kc = kitty_conf(th), *hl = hypr_lua(th);
     gen_write("kitty-colors.conf", kc);
     gen_write("hypr-theme.lua", hl);
@@ -705,7 +690,7 @@ static gboolean render(GError **err) {
     return TRUE;
 }
 
-// ---------------------------------------------------------------- other apps: light or dark, one font
+// ---------------------------------------------------------------- other apps: dark, one font
 static gboolean theme_dir_exists(const char *name) {
     char *dirs[3] = {g_build_filename("/usr/share/themes", name, "gtk-3.0", NULL),
                      g_build_filename(g_get_home_dir(), ".local/share/themes", name, "gtk-3.0", NULL),
@@ -717,22 +702,21 @@ static gboolean theme_dir_exists(const char *name) {
 
 // Dark for other apps' GTK windows (every theme is dark). libadwaita/GTK4 follow color-scheme; GTK3 apps
 // (blueman, nwg-displays, …) need a theme that exists: GTK3 has no built-in Adwaita-dark (that one is
-// gnome-themes-extra), so an unknown name falls back to light Adwaita. adw-gtk3 also looks like libadwaita apps.
+// gnome-themes-extra, not installed), so an unknown name falls back to light Adwaita. adw-gtk3 also looks like libadwaita apps.
 static void gtk_theme(void) {
-    const gboolean dark = TRUE;
     const char *font = *cfg_str("general", "font") ? cfg_str("general", "font") : "Noto Sans";
     char name[128];
     snprintf(name, sizeof name, "%s", theme_dir_exists("adw-gtk3") ? "adw-gtk3" : "Adwaita");
     char dname[160];
     snprintf(dname, sizeof dname, "%s-dark", name);
-    if (dark && theme_dir_exists(dname)) g_strlcpy(name, dname, sizeof name);
+    if (theme_dir_exists(dname)) g_strlcpy(name, dname, sizeof name);
     char *uifont = g_strdup_printf("%s 11", font);
     GSettingsSchema *schema = g_settings_schema_source_lookup(g_settings_schema_source_get_default(),
                                                               "org.gnome.desktop.interface", TRUE);
     if (schema) {
         GSettings *gs = g_settings_new("org.gnome.desktop.interface");
         if (g_settings_schema_has_key(schema, "color-scheme"))
-            g_settings_set_string(gs, "color-scheme", dark ? "prefer-dark" : "prefer-light");
+            g_settings_set_string(gs, "color-scheme", "prefer-dark");
         g_settings_set_string(gs, "gtk-theme", name);
         // one font everywhere: other apps' UI text follows the Settings font, terminals get Noto Sans Mono
         g_settings_set_string(gs, "font-name", uifont);
@@ -742,9 +726,9 @@ static void gtk_theme(void) {
         g_object_unref(gs);
         g_settings_schema_unref(schema);
     }
-    // settings.ini: what GTK reads without gsettings (X11 apps); prefer-dark there would darken a light theme
+    // settings.ini: what GTK reads without gsettings (X11 apps)
     const char *keys[3] = {"gtk-theme-name", "gtk-application-prefer-dark-theme", "gtk-font-name"};
-    const char *vals[3] = {name, dark ? "1" : "0", uifont};
+    const char *vals[3] = {name, "1", uifont};
     for (int v = 0; v < 2; v++) {
         char *f = g_build_filename(g_get_home_dir(), ".config", v ? "gtk-4.0" : "gtk-3.0", "settings.ini", NULL), *text = NULL;
         if (!g_file_get_contents(f, &text, NULL, NULL)) text = g_strdup("[Settings]");

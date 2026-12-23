@@ -20,7 +20,6 @@ pkgconf                   # Finds gtk4 flags for helpers/panels.c.
 
 # Media and system utilities
 playerctl                 # Control media players: play, pause, next, previous, volume.
-jq                        # Parse and manipulate JSON from scripts and command output.
 libnotify                 # Notification library used by applications and notify-send.
 pavucontrol               # GUI audio mixer for selecting and adjusting audio devices.
 wireplumber               # wpctl: volume and mute.

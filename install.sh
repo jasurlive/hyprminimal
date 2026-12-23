@@ -61,7 +61,7 @@ BASE=(
   # screenshots, clipboard, displays
   grim slurp hyprshot satty wl-clipboard wl-clip-persist nwg-displays
   # look
-  noto-fonts noto-fonts-emoji adwaita-cursors adwaita-icon-theme gnome-themes-extra adw-gtk-theme
+  noto-fonts noto-fonts-emoji adwaita-cursors adwaita-icon-theme adw-gtk-theme
 )
 mapfile -t SHELL_PKGS < <(awk '!/^[[:space:]]*(#|$)/ {print $1}' "$DIR/packages.txt")
 

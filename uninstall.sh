@@ -48,7 +48,7 @@ This removes hyprminimal from this system:
   - the login screen (greetd + cage) and the tty1 autostart in ~/.bash_profile
   - $HYPR $( ((RESTORE)) && echo "(your pre-hyprminimal backup is put back)" || echo "(Hyprland writes its default config on next start)")
   - kitty.conf, the font, GTK and Qt theme files, the Firefox file-dialog tweak
-  - the hotspot helper and its polkit rule, the swaync mask
+  - the hotspot helper and its polkit rule
   - $LINK, ~/.local/bin/hyprminimal*, caches, state, $DIR/.generated and settings.json
 ${EXTRA}Kept: system packages$( ((PACKAGES)) && echo " other than the ones above"), enabled services (NetworkManager, bluetooth, ...) and
 any ~/.config/*.pre-hyprminimal-* backups.
@@ -62,7 +62,6 @@ sudo -v || die "sudo failed"
 step "Stopping hyprminimal"
 [[ -x $DIR/bin/hyprminimal ]] && "$DIR/bin/hyprminimal" stop 2>/dev/null || true
 pkill -f "$DIR/(\.generated|helpers|settings|scripts|bin)/" 2>/dev/null || true   # helpers still running from the repo
-systemctl --user unmask -q swaync.service 2>/dev/null || true
 
 # ------------------------------------------------------------------ login
 step "Login: back to the plain TTY login on tty1"

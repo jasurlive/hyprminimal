@@ -123,7 +123,7 @@ build_report() {
   else set_error build "building the C helpers failed, running the last built version: $RUN/helpers-build.log"; fi
 }
 
-# bar popups (calendar, battery, network, Wi-Fi list, system) + clock click strip: helpers/panels.c, resident
+# bar popups (calendar, battery, network, Wi-Fi list, system): helpers/panels.c, resident
 panels_quit() {
   gdbus call --session --dest dev.hyprminimal.Panels --object-path /dev/hyprminimal/Panels \
     --method org.gtk.Actions.Activate quit "[]" "{}" >/dev/null 2>&1
@@ -241,8 +241,6 @@ stop_components() {
     || { [[ -f $RUN/caffeine.pid ]] && kill "$(cat "$RUN/caffeine.pid")" 2>/dev/null; rm -f "$RUN/caffeine.pid"; return 0; }
   pkill -f "$DIR/bin/hyprminimal watchdog"; pkill -f "$GEN/bin/waitpids"
   for c in "${COMPONENTS[@]}"; do stop_one "$c"; done
-  pkill -x swaync; pkill -x swayosd-server   # older hyprminimal ran these; helpers/panels.c does both now
-  pkill -x swaybg   # older hyprminimal drew the wallpaper with it; helpers/panels.c draws the desktop now
   [[ -f $RUN/caffeine.pid ]] && kill "$(cat "$RUN/caffeine.pid")" 2>/dev/null; rm -f "$RUN/caffeine.pid"
   sleep 0.3
 }
@@ -257,10 +255,6 @@ start_components() {
     if err=$("$GEN/bin/panels" --apply 2>&1); then touch "$stamp"
     else RENDER_ERR=${err##*$'\n'}; rm -f "$stamp"; fi   # reported once panels is up
   fi
-  # helpers/panels.c is the notification daemon: if swaync is still installed, keep its user unit masked so
-  # D-Bus can't start it whenever a notification arrives while panels restarts (undo: systemctl --user unmask swaync.service)
-  [[ -e /usr/lib/systemd/user/swaync.service && $(systemctl --user is-enabled swaync.service 2>/dev/null) != masked ]] \
-    && systemctl --user mask -q swaync.service
   # panels first: it owns the notification bus name and writes the state the bar's bell shows
   start_one panels
   start_one waybar

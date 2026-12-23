@@ -5,7 +5,6 @@ window.hyprminimal-panel { background: transparent; }
 window.hyprminimal-background { background: #222436; }
 .bg-word { font-size: 30px; font-weight: 300; letter-spacing: 8px; color: #a9b1d6; opacity: 0.45; }
 .bg-logo + .bg-word { margin-top: 18px; }   /* the gap only under the logo */
-window.hyprminimal-clickzone { background: rgba(0, 0, 0, 0.01); }   /* needs real pixels or no buffer is attached */
 .panel {
   background: rgba(31, 35, 53, 1); border: 1px solid #4b517a; padding: 18px 20px;
   color: #c0caf5;

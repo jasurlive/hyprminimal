@@ -4,7 +4,6 @@ local TERMINAL = "kitty"
 local EDITOR = "code"
 local EXPLORER = "thunar"
 local BROWSER = "firefox"
-local WORKSPACE = scrPath .. "/workspace.sh"
 local SATTY = scrPath .. "/satty.sh"
 local SHELLMSG = (os.getenv("HOME") or "") .. "/.local/share/hyprminimal/bin/hyprminimal-msg"
 
@@ -30,7 +29,6 @@ local KEY = {
 	FLOAT = ("%s + V"):format(mainMod),
 	FULLSCREEN = ("%s + F"):format(mainMod),
 
-	WORKSPACE_NEXT_MONITOR = ("%s + CTRL + tab"):format(mainMod),
 	WORKSPACE_PREV_MONITOR = ("%s + SHIFT + tab"):format(mainMod),
 
 	FOCUS_LEFT = ("%s + left"):format(mainMod),
@@ -88,8 +86,36 @@ hl.bind(KEY.FLOAT, hl.dsp.window.float({ action = "toggle" }), { description = "
 hl.bind(KEY.FULLSCREEN, hl.dsp.window.fullscreen(), { description = "Toggle fullscreen" })
 
 -- 4. Window Navigation & Layout
-hl.bind(KEY.WORKSPACE_NEXT_MONITOR, hl.dsp.exec_cmd(WORKSPACE), { description = "Next workspace on monitor" })
-hl.bind(KEY.WORKSPACE_PREV_MONITOR, hl.dsp.focus({ workspace = "m-1" }), { description = "Previous workspace on monitor" })
+-- Super+Tab / Super+Shift+Tab: cycle only the workspaces on this monitor that have windows (never creates one)
+local function cycle_workspace(step)
+	return function()
+		local cur = hl.get_active_workspace()
+		local mon = cur and cur.monitor and cur.monitor.name
+		local ids = {}
+		for _, ws in ipairs(hl.get_workspaces() or {}) do
+			if not ws.special and ws.id and ws.id > 0 and ws.windows > 0
+				and ws.monitor and ws.monitor.name == mon then
+				ids[#ids + 1] = ws.id
+			end
+		end
+		if #ids == 0 then return end
+		table.sort(ids)
+		local at = 0
+		for i, id in ipairs(ids) do
+			if cur and id == cur.id then at = i end
+		end
+		-- current workspace empty (not in the list): step from where it would sit
+		if at == 0 then
+			for i, id in ipairs(ids) do
+				if cur and cur.id and id < cur.id then at = i end
+			end
+			if step < 0 then at = at + 1 end
+		end
+		local target = ids[(at - 1 + step) % #ids + 1]
+		if not cur or target ~= cur.id then hl.dispatch(hl.dsp.focus({ workspace = target })) end
+	end
+end
+hl.bind(KEY.WORKSPACE_PREV_MONITOR, cycle_workspace(-1), { description = "Previous workspace on monitor" })
 
 hl.bind(KEY.FOCUS_LEFT, hl.dsp.focus({ direction = "left" }), { description = "Focus left" })
 hl.bind(KEY.FOCUS_RIGHT, hl.dsp.focus({ direction = "right" }), { description = "Focus right" })
@@ -103,10 +129,21 @@ hl.bind(KEY.RESIZE_LEFT, hl.dsp.window.resize({ x = -30, y = 0, relative = true 
 hl.bind(KEY.RESIZE_UP, hl.dsp.window.resize({ x = 0, y = -30, relative = true }), { description = "Resize window up" })
 hl.bind(KEY.RESIZE_DOWN, hl.dsp.window.resize({ x = 0, y = 30, relative = true }), { description = "Resize window down" })
 
-hl.bind(KEY.MOVE_SWAP_LEFT, hl.dsp.exec_cmd(scrPath .. "/move-or-swap.sh l"), { description = "Move or swap window left" })
-hl.bind(KEY.MOVE_SWAP_RIGHT, hl.dsp.exec_cmd(scrPath .. "/move-or-swap.sh r"), { description = "Move or swap window right" })
-hl.bind(KEY.MOVE_SWAP_UP, hl.dsp.exec_cmd(scrPath .. "/move-or-swap.sh u"), { description = "Move or swap window up" })
-hl.bind(KEY.MOVE_SWAP_DOWN, hl.dsp.exec_cmd(scrPath .. "/move-or-swap.sh d"), { description = "Move or swap window down" })
+-- floating window: nudge it 30px; tiled window: swap with the neighbour
+local function move_or_swap(dir, dx, dy)
+	return function()
+		local w = hl.get_active_window()
+		if w and w.floating then
+			hl.dispatch(hl.dsp.window.move({ x = dx, y = dy, relative = true }))
+		else
+			hl.dispatch(hl.dsp.window.move({ direction = dir }))
+		end
+	end
+end
+hl.bind(KEY.MOVE_SWAP_LEFT, move_or_swap("l", -30, 0), { description = "Move or swap window left" })
+hl.bind(KEY.MOVE_SWAP_RIGHT, move_or_swap("r", 30, 0), { description = "Move or swap window right" })
+hl.bind(KEY.MOVE_SWAP_UP, move_or_swap("u", 0, -30), { description = "Move or swap window up" })
+hl.bind(KEY.MOVE_SWAP_DOWN, move_or_swap("d", 0, 30), { description = "Move or swap window down" })
 
 -- 5. Screenshots
 hl.bind("PRINT", hl.dsp.exec_cmd("HYPRSHOT_DIR=~/Pictures/Screenshots hyprshot -m region"), { description = "Screenshot region" })
@@ -129,7 +166,7 @@ hl.bind(("%s + SHIFT + 0"):format(mainMod), hl.dsp.window.move({ workspace = 10 
 hl.bind(KEY.WORKSPACE_NEXT, hl.dsp.focus({ workspace = "r+1" }), { description = "Next workspace" })
 hl.bind(KEY.WORKSPACE_PREV, hl.dsp.focus({ workspace = "r-1" }), { description = "Previous workspace" })
 hl.bind(KEY.WORKSPACE_EMPTY, hl.dsp.focus({ workspace = "empty" }), { description = "Open empty workspace" })
-hl.bind(KEY.WORKSPACE, hl.dsp.exec_cmd(WORKSPACE), { description = "Workspace tabbing" })
+hl.bind(KEY.WORKSPACE, cycle_workspace(1), { description = "Next workspace on monitor" })
 
 -- 8. Move Window Across Workspaces
 hl.bind(KEY.MOVE_TO_NEXT_WORKSPACE, hl.dsp.window.move({ workspace = "r+1" }), { description = "Move to next workspace" })

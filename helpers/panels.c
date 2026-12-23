@@ -8,8 +8,8 @@
 //   settings.json without opening a window (helpers/panels/settings/)
 //   control center (Super+S) and the notification daemon (helpers/panels/control.c, notify.c)
 //   volume / brightness OSD (helpers/panels/osd.c)
-//   desktop background (theme colour + Arch logo), the clock click strip on the bar
-//   (.generated/clock_zone.json), and the Hyprland event watch that closes the control center on a workspace switch
+//   desktop background (theme colour + Arch logo), and the Hyprland event watch that closes the control
+//   center on a workspace switch
 // Theme: .generated/panels.css (written by `hyprminimal-settings --apply`), reloaded live; popup position
 // and timeout: .generated/notify.conf.
 // D-Bus (org.gtk.Actions on dev.hyprminimal.Panels, /dev/hyprminimal/Panels), used by bin/hyprminimal-msg:
@@ -2599,88 +2599,6 @@ static void manager_toggle(const char *kind) {
     else manager_open(p, NULL);
 }
 
-// --------------------------------------------------------------------------- clock click strips
-// Invisible strip over the bar's date + clock (one per monitor): a click toggles the calendar there,
-// a right click opens the control center. Geometry from .generated/clock_zone.json.
-static GPtrArray *zones;
-
-static double json_num(const char *js, const char *key, double def) {
-    char k[64];
-    snprintf(k, sizeof k, "\"%s\"", key);
-    const char *p = strstr(js, k);
-    if (!p || !(p = strchr(p + strlen(k), ':'))) return def;
-    return g_ascii_strtod(p + 1, NULL);
-}
-
-static gboolean json_has(const char *js, const char *key, const char *val) {
-    char k[96];
-    snprintf(k, sizeof k, "\"%s\": \"%s\"", key, val);
-    return strstr(js, k) != NULL;
-}
-
-static void zone_pressed(GtkGestureClick *g, int n, double x, double y, gpointer mon) {
-    (void)n; (void)x; (void)y;
-    if (gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(g)) == 3) {
-        char *msg = g_build_filename(REPO, "bin", "hyprminimal-msg", NULL);
-        const char *argv[] = {msg, "control-center", NULL};
-        spawn_detached(argv);
-        g_free(msg);
-    } else if (current == &calendar) {
-        manager_close();
-    } else {
-        manager_open(&calendar, mon);
-    }
-}
-
-static void reload_zones(void) {
-    if (zones) g_ptr_array_free(zones, TRUE);
-    zones = g_ptr_array_new_with_free_func((GDestroyNotify)gtk_window_destroy);
-    if (!LS) return;
-    char *path = g_build_filename(GEN, "clock_zone.json", NULL), *js = NULL;
-    gboolean ok = g_file_get_contents(path, &js, NULL, NULL);
-    g_free(path);
-    if (!ok) return;
-    int w = (int)json_num(js, "width", 0), h = (int)json_num(js, "height", 0);
-    double margin = json_num(js, "margin", 0), offset = json_num(js, "offset", 0);
-    gboolean bottom = json_has(js, "position", "bottom");
-    g_free(js);
-    if (w <= 0 || h <= 0) return;
-    GListModel *mons = gdk_display_get_monitors(gdk_display_get_default());
-    for (guint i = 0; i < g_list_model_get_n_items(mons); i++) {
-        GdkMonitor *mon = g_list_model_get_item(mons, i);
-        GtkWidget *z = gtk_window_new();
-        GtkWindow *zw = GTK_WINDOW(z);
-        gtk_window_set_application(zw, app);
-        gtk_window_set_decorated(zw, FALSE);
-        gtk_widget_add_css_class(z, "hyprminimal-clickzone");
-        gtk_layer_init_for_window(zw);
-        gtk_layer_set_namespace(zw, "hyprminimal-clickzone");
-        gtk_layer_set_layer(zw, GTK_LAYER_SHELL_LAYER_OVERLAY);   // above waybar (layer "top")
-        gtk_layer_set_keyboard_mode(zw, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-        gtk_layer_set_exclusive_zone(zw, -1);                    // sits on the bar, not below it
-        gtk_layer_set_monitor(zw, mon);
-        GtkLayerShellEdge edge = bottom ? GTK_LAYER_SHELL_EDGE_BOTTOM : GTK_LAYER_SHELL_EDGE_TOP;
-        gtk_layer_set_anchor(zw, edge, TRUE);
-        gtk_layer_set_margin(zw, edge, (int)margin);
-        gtk_layer_set_anchor(zw, GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
-        GdkRectangle geo;
-        gdk_monitor_get_geometry(mon, &geo);
-        gtk_layer_set_margin(zw, GTK_LAYER_SHELL_EDGE_LEFT, MAX(0, (int)lround((geo.width - w) / 2.0 + offset)));
-        GtkWidget *b = HBOX(0, NULL);
-        gtk_widget_set_size_request(b, w, h);
-        gtk_window_set_child(zw, b);
-        gtk_window_set_default_size(zw, w, h);
-        gtk_widget_set_cursor_from_name(z, "pointer");
-        GtkGesture *click = gtk_gesture_click_new();
-        gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
-        // the monitor outlives the strip: strips are rebuilt whenever the monitor list changes
-        g_signal_connect_data(click, "pressed", G_CALLBACK(zone_pressed), mon, (GClosureNotify)(void (*)(void))g_object_unref, 0);
-        gtk_widget_add_controller(z, GTK_EVENT_CONTROLLER(click));
-        gtk_window_present(zw);
-        g_ptr_array_add(zones, z);
-    }
-}
-
 // --------------------------------------------------------------------------- desktop background
 // No wallpaper program: one BACKGROUND layer per monitor with the theme colour, the Arch logo
 // (.generated/arch-logo.png) and a wordmark (styled in .generated/panels.css); both follow the theme live. Drawn once, nothing ticks.
@@ -2768,25 +2686,17 @@ static void load_css(void) {
     if (g_file_get_contents(path, &text, NULL, NULL)) gtk_css_provider_load_from_string(css, text);
     g_free(text);
     g_free(path);
-    // light or dark base for the few widgets the stylesheet doesn't fully paint (calendar arrows)
-    char *tf = g_build_filename(GEN, "theme", NULL), *t = NULL;
-    if (g_file_get_contents(tf, &t, NULL, NULL)) {
-        gboolean dark = strstr(t, "light") == NULL;
+    // dark base for the few widgets the stylesheet doesn't fully paint (calendar arrows); every theme is dark
 #if GTK_CHECK_VERSION(4, 20, 0)
-        g_object_set(gtk_settings_get_default(), "gtk-interface-color-scheme",
-                     dark ? GTK_INTERFACE_COLOR_SCHEME_DARK : GTK_INTERFACE_COLOR_SCHEME_LIGHT, NULL);
+    g_object_set(gtk_settings_get_default(), "gtk-interface-color-scheme", GTK_INTERFACE_COLOR_SCHEME_DARK, NULL);
 #else
-        g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
+    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", TRUE, NULL);
 #endif
-    }
-    g_free(t);
-    g_free(tf);
 }
 
-static guint css_timer, zone_timer, bg_timer;
+static guint css_timer, bg_timer;
 static gboolean bgs_later(gpointer d) { (void)d; bg_timer = 0; reload_backgrounds(); return G_SOURCE_REMOVE; }
 static gboolean css_later(gpointer d) { (void)d; css_timer = 0; load_css(); return G_SOURCE_REMOVE; }
-static gboolean zones_later(gpointer d) { (void)d; zone_timer = 0; reload_zones(); return G_SOURCE_REMOVE; }
 
 static void gen_changed(GFileMonitor *m, GFile *file, GFile *other, GFileMonitorEvent ev, gpointer d) {
     (void)m; (void)d;
@@ -2802,9 +2712,6 @@ static void gen_changed(GFileMonitor *m, GFile *file, GFile *other, GFileMonitor
         bg_timer = g_timeout_add(150, bgs_later, NULL);
     } else if (!strcmp(name, "notify.conf")) {
         notify_conf();
-    } else if (!strcmp(name, "clock_zone.json")) {
-        if (zone_timer) g_source_remove(zone_timer);
-        zone_timer = g_timeout_add(600, zones_later, NULL);   // after waybar has re-laid out
     }
     g_free(name);
 }
@@ -2812,8 +2719,6 @@ static void gen_changed(GFileMonitor *m, GFile *file, GFile *other, GFileMonitor
 static void monitors_changed(GListModel *l, guint pos, guint rem, guint add, gpointer d) {
     (void)l; (void)pos; (void)rem; (void)add; (void)d;
     if (current) manager_close();
-    if (zone_timer) g_source_remove(zone_timer);
-    zone_timer = g_timeout_add(300, zones_later, NULL);
     if (bg_timer) g_source_remove(bg_timer);
     bg_timer = g_timeout_add(300, bgs_later, NULL);
 }
@@ -2886,8 +2791,8 @@ static void act_settings(GSimpleAction *a, GVariant *v, gpointer d) {
     else settings_present(s);
 }
 static void act_settings_close(GSimpleAction *a, GVariant *v, gpointer d) { (void)a; (void)v; (void)d; if (SW.shown) settings_hide(); }
-// Super+M: waybar already hid/showed itself (SIGUSR1). Remembering it (save + render, ~0.1 s, and the clock
-// strip rebuilt from clock_zone.json) waits until the presses stop: each press restarts the wait, so pressing
+// Super+M: waybar already hid/showed itself (SIGUSR1). Remembering it (save + render, ~0.1 s) waits until
+// the presses stop: each press restarts the wait, so pressing
 // many times in a row never saves or rebuilds anything in between. An even number of presses cancels out.
 static guint bar_pending, bar_timer;
 static gboolean bar_save_later(gpointer d) {
@@ -2922,7 +2827,6 @@ static void startup(GApplication *a, gpointer d) {
     g_action_map_add_action_entries(G_ACTION_MAP(a), acts, G_N_ELEMENTS(acts), NULL);
     for (size_t i = 0; i < G_N_ELEMENTS(PANELS); i++) panel_create(PANELS[i]);   // first click is instant
     notify_init();
-    reload_zones();
     reload_backgrounds();
     hypr_watch();
     g_signal_connect(gdk_display_get_monitors(gdk_display_get_default()), "items-changed",

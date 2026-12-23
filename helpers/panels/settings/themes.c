@@ -164,7 +164,7 @@ static char *recolor(const char *text, const char *id) {
     return b;
 }
 
-// GTK @define-color block for waybar (replaces colors/palette.css)
+// GTK @define-color block, put at the top of .generated/waybar.css
 static char *palette_css(const char *id) {
     static const int keys[] = {R_PRIMARY, R_ON_PRIMARY, R_SECONDARY, R_TERTIARY, R_ERROR, R_WARNING, R_SURFACE,
                                R_SURFACE_VAR, R_ON_SURFACE, R_ON_SURFACE_VAR, R_OUTLINE, R_SHADOW, R_STATE_CHARGE,

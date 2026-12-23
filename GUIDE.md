@@ -237,7 +237,7 @@ Tokyo Night colours. `helpers/panels/settings/themes.c` gives every one of those
 colour in the same role into `.generated/`. So:
 
 - **Change the layout or shape of something** (sizes, padding, corners): edit its repo file, then
-  `hyprminimal restart`. Keep using the Tokyo Night colours from `colors/palette.css` in it, and the edit
+  `hyprminimal restart`. Keep using the Tokyo Night colours (the `tokyo` entry and `roles()` in `themes.c`) in it, and the edit
   works in every theme.
 - **Change a theme's colours**: edit its entry in `THEMES` in `helpers/panels/settings/themes.c`: `bg`,
   `bg_elev`, `surface`, `text`, `text_strong`, `muted`, `accent`, `accent_hover`, `danger`. The other roles
@@ -252,10 +252,9 @@ colour in the same role into `.generated/`. So:
   `~/.config/hypr/animations.lua`, and every shell surface (bar, popups, notifications, OSD, launcher) has an
   opaque background. Translucency forces the compositor to redraw what's behind on every frame, blur even more.
 
-**Calendar click area.** An invisible strip from the bar popup program sits over the date and clock
-(`reload_zones()` in `helpers/panels.c`): a click toggles the calendar, a right click opens the control center.
-Its size comes from `.generated/clock_zone.json`, recalculated whenever the bar's text, font or widgets
-change. Nothing on the bar reacts to hovering: tooltips are off, info opens on click.
+**Clock clicks.** The bar's date and clock (`waybar/config.jsonc`): a click toggles the calendar, a right
+click on the clock opens the control center. Nothing on the bar reacts to hovering: tooltips are off, info
+opens on click.
 
 **Other apps.** GTK apps are dark too: on every theme change (and at the first start)
 Settings sets `gsettings` `color-scheme` and `gtk-theme` (`adw-gtk3-dark`, so GTK3 apps like
@@ -267,13 +266,11 @@ Code also needs `"window.titleBarStyle": "custom"` in its settings, or its menu 
 | Generated file | Used by |
 |---|---|
 | `.generated/theme` | Current theme |
-| `.generated/palette.css` | Colour roles (GTK `@define-color`) |
 | `.generated/waybar.css`, `panels.css` | Bar; popups, control center, notifications, OSD, launcher and session menu |
 | `.generated/notify.conf` | Notification popup position and seconds on screen (read live by `helpers/panels.c`) |
 | `.generated/hyprlock.conf` | Lock screen |
 | `.generated/kitty-colors.conf` | kitty |
 | `.generated/hypr-theme.lua` | Hyprland border colours |
-| `.generated/clock_zone.json` | Calendar click area |
 
 ---
 
@@ -317,7 +314,7 @@ Shell actions in `keybind.lua` call `bin/hyprminimal-msg ACTION`, which runs the
 |---|---|
 | Your settings | `settings.json` |
 | Generated configs (never edit these) | `.generated/`, rebuilt from `settings.json` |
-| Hand-editable base configs | `waybar/`, `settings/panels.css`, `hyprlock/`, `colors/` (written in Tokyo Night colours; themed copies go to `.generated/`) |
+| Hand-editable base configs | `waybar/`, `settings/panels.css`, `hyprlock/` (written in Tokyo Night colours; themed copies go to `.generated/`) |
 | Themes | `helpers/panels/settings/themes.c` |
 | Logs | `$XDG_RUNTIME_DIR/hyprminimal/*.log` (usually `/run/user/1000/hyprminimal/`). The previous run of each log is kept as `NAME.log.1`. |
 | "hyprminimal is active" flag | `$XDG_RUNTIME_DIR/hyprminimal/active` |
@@ -330,7 +327,7 @@ Log files:
 |---|---|
 | `waybar.log` | Bar |
 | `settings.log` | Settings app |
-| `panels.log` | Popups, control center, notifications, OSD, launcher, desktop and the clock click strip |
+| `panels.log` | Popups, control center, notifications, OSD, launcher, and desktop |
 | `helpers-build.log` | Build of the C helpers (`helpers/*.c`, incl. the bar popups) |
 | `watchdog.log` | Watchdog |
 
@@ -395,7 +392,7 @@ To see the crash details, check its core dump: `coredumpctl list waybar`, then `
 - The compiler output is in `helpers-build.log`, the program's own messages in `panels.log`.
 
 **Notifications go to another daemon, or appear twice**
-- Another notification daemon (swaync, mako, dunst) owns `org.freedesktop.Notifications`. Check with
+- Another notification daemon (mako, dunst) owns `org.freedesktop.Notifications`. Check with
   `busctl --user status org.freedesktop.Notifications`, stop it, then run `hyprminimal respawn panels`.
 
 **No volume or brightness OSD**
@@ -454,7 +451,7 @@ sudo reboot
 ```
 It undoes everything `install.sh` did: the login screen (back to the plain TTY login on tty1), the
 tty1 autostart in `~/.bash_profile`, `~/.config/hypr`, `kitty.conf`, the font, GTK, Qt and Firefox
-tweaks, the hotspot helper and its polkit rule, the swaync mask, `~/.local/share/hyprminimal`, the
+tweaks, the hotspot helper and its polkit rule, `~/.local/share/hyprminimal`, the
 `~/.local/bin/hyprminimal*` links, caches, state, `.generated/` and `settings.json`.
 After the reboot, log in on tty1 and run `start-hyprland`. Hyprland writes its own default config
 because `~/.config/hypr` is gone, so you get stock Hyprland. Run `./install.sh` again to reinstall from scratch.

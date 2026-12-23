@@ -59,7 +59,6 @@ See [GUIDE.md §3](GUIDE.md#3-keybinds).
 | Super+Ctrl+Alt+→ | Move window to next workspace |
 | Super+Ctrl+Alt+← | Move window to previous workspace |
 | Super+Tab | Next workspace on this monitor |
-| Super+Ctrl+Tab | Next workspace on this monitor |
 | Super+Shift+Tab | Previous workspace on this monitor |
 | Super+Scroll down | Next workspace |
 | Super+Scroll up | Previous workspace |
