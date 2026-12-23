@@ -1,7 +1,7 @@
 // Included by helpers/panels.c. Control center (Super+S, the bell, the media capsule).
-// Top to bottom: [Wi-Fi | ›] [System], toggles (Bluetooth, Caffeine, Silent), Lock / Reboot /
+// Top to bottom: [Wi-Fi | ›] [System], [Bluetooth | ›] [Caffeine], [Silent], Lock / Reboot /
 // Shut Down, the current player (playerctld), the notification header and list (opens collapsed: the
-// newest card; the header expands it). Keys: 1-6 the tiles in reading order, K play/pause, C clear all,
+// newest card; the header expands it). Keys: 1-7 the tiles in reading order, K play/pause, C clear all,
 // X expand / collapse the notifications.
 // Live tile text (network, CPU/RAM, Bluetooth) is read off the UI thread when it opens.
 
@@ -79,7 +79,7 @@ static void on_cc_toggle(GtkButton *b, gpointer i) {
     }
 }
 
-static void on_cc_open(GtkButton *b, gpointer kind) { (void)b; manager_toggle(kind); }   // wifi list, system
+static void on_cc_open(GtkButton *b, gpointer kind) { (void)b; manager_toggle(kind); }   // wifi and bluetooth lists, system
 
 static void on_cc_session(GtkButton *b, gpointer i) {
     (void)b;
@@ -289,11 +289,12 @@ static void on_cc_clear(GtkButton *b, gpointer d) { (void)b; (void)d; notif_clea
 // ---- panel
 static gboolean cc_key(Panel *p, guint kv) {
     (void)p;
-    GtkWidget *keyed[] = {CC.wifi, NULL, NULL, CC.t[0], CC.t[1], CC.t[2]};
-    if (kv >= GDK_KEY_1 && kv <= GDK_KEY_6) {
+    GtkWidget *keyed[] = {CC.wifi, NULL, NULL, CC.t[0], NULL, CC.t[1], CC.t[2]};
+    if (kv >= GDK_KEY_1 && kv <= GDK_KEY_7) {
         int i = kv - GDK_KEY_1;
         if (i == 1) manager_toggle("wifi");
         else if (i == 2) manager_toggle("system");
+        else if (i == 4) manager_toggle("bluetooth");
         else g_signal_emit_by_name(keyed[i], "clicked");
         return TRUE;
     }
@@ -322,17 +323,26 @@ static void cc_build(Panel *p, GtkWidget *body) {
     gtk_box_append(GTK_BOX(top), wgrp);
     gtk_box_append(GTK_BOX(top), sys);
     gtk_box_append(GTK_BOX(body), top);
-    // toggles: Bluetooth, Caffeine; Silent across the row below
+    // [ Bluetooth | › ] [ Caffeine ]; Silent across the row below
     static const char *names[] = {"\U000f00af   Bluetooth", "\U000f0176   Caffeine", "\U000f009b   Silent"},
-                      *keys[] = {"4", "5", "6"};
+                      *keys[] = {"4", "6", "7"};
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_column_homogeneous(GTK_GRID(grid), TRUE);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 6);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
     for (int i = 0; i < 3; i++) {
-        CC.t[i] = tile(names[i], NULL, keys[i], "tile cc-tile toggle");
+        CC.t[i] = tile(names[i], NULL, keys[i], i == 0 ? "tile cc-tile toggle left" : "tile cc-tile toggle");
         g_signal_connect(CC.t[i], "clicked", G_CALLBACK(on_cc_toggle), GINT_TO_POINTER(i));
-        gtk_grid_attach(GTK_GRID(grid), CC.t[i], i % 2, i / 2, i == 2 ? 2 : 1, 1);
+        GtkWidget *cell = CC.t[i];
+        if (i == 0) {   // › lists the devices, like Wi-Fi's
+            cell = HBOX(0, "joined");
+            gtk_widget_set_hexpand(CC.t[0], TRUE);
+            GtkWidget *devs = tile("\U000f0142", NULL, "5", "tile cc-tile toggle right more");
+            g_signal_connect(devs, "clicked", G_CALLBACK(on_cc_open), "bluetooth");
+            gtk_box_append(GTK_BOX(cell), CC.t[0]);
+            gtk_box_append(GTK_BOX(cell), devs);
+        }
+        gtk_grid_attach(GTK_GRID(grid), cell, i % 2, i / 2, i == 2 ? 2 : 1, 1);
     }
     gtk_box_append(GTK_BOX(body), grid);
     // session

@@ -32,7 +32,8 @@
   "bluetooth": {
     "cursor": true,
     "format": "<span size='120%'>󰂯</span>", "format-off": "<span size='120%'>󰂲</span>",
-    "format-connected": "<span size='120%'>󰂱</span>", "tooltip": false, "on-click": "blueman-manager"
+    "format-connected": "<span size='120%'>󰂱</span>", "tooltip": false, "on-click": "blueman-manager",
+    "on-click-right": "hyprminimal-msg panel bluetooth"
   },
   "tray": {
     "cursor": true, "icon-size": 18, "spacing": 8 },

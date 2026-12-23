@@ -92,7 +92,7 @@ These work on the lock screen too. Volume and brightness step 1% per tap and spe
 
 | Key | Does |
 |---|---|
-| 1–6 | System toggles |
+| 1–7 | System toggles |
 | K | Play / pause |
 | C | Clear all notifications |
 | X | Expand / collapse the notifications |
@@ -105,6 +105,7 @@ Each key is shown as a keycap next to what it does. Esc closes any popup.
 |---|---|
 | Network (Super+W) | W Wi-Fi on/off · H hotspot on/off · N list of Wi-Fi networks |
 | Wi-Fi networks (control center ›, or N) | R scan again · W Wi-Fi on/off |
+| Bluetooth devices (control center ›, or right click on the bar icon) | R search for devices · B Bluetooth on/off |
 | Battery (Super+P) | S Power Saver · B Balanced · P Performance · R refresh |
 
 ## Mouse
@@ -112,3 +113,6 @@ Each key is shown as a keycap next to what it does. Esc closes any popup.
 Clicking anywhere outside an open bar popup closes it.
 
 In the Wi-Fi networks popup, right-click a saved network for Connect / Disconnect, Change password and Forget.
+
+Press › (5) next to Bluetooth in the control center, or right-click the bar's Bluetooth icon, for the Bluetooth devices popup.
+Press R to search and click a new device to add it; right-click a saved one for Connect / Disconnect, Trust and Remove.

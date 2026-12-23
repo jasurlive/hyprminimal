@@ -28,7 +28,7 @@ case $cmd in
   dnd)            # Do not disturb: on | off | toggle (bar bell right click, Settings → Notifications)
                   [[ ${1:-toggle} =~ ^(on|off|toggle)$ ]] || exit 2
                   panels_call dnd "[<'${1:-toggle}'>]" ;;
-  panel)          # calendar | battery | network | wifi | system | launcher | session | control: helpers/panels.c
+  panel)          # calendar | battery | network | wifi | bluetooth | system | launcher | session | control: helpers/panels.c
                   [[ ${1:-} =~ ^[a-z]+$ ]] || exit 2
                   panels_call panel "[<'$1'>]" && exit 0
                   # not running (yet): start it; it toggles the popup itself

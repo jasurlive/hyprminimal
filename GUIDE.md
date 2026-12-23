@@ -58,7 +58,7 @@ GREETER_CONF=.generated/hyprlock.conf /tmp/g --test` (password `test`, Esc quits
 | Key | Action |
 |---|---|
 | Super+R | Launcher. Apps are numbered and the most recently used come first. Type `rm NAME` (or `rm NUMBER`) + Enter to uninstall that app: a terminal shows what will go and asks first, then runs `pacman -Rns` (app, unneeded dependencies, its /etc config), `pacman -Sc` (cache) and offers to delete its folders in ~/.config, ~/.local/share, ~/.cache. Flatpaks use `flatpak uninstall --delete-data`. |
-| Super+S | Control center: Wi-Fi, network list, System and toggles on keys 1–6, Lock / Reboot / Shut Down, media (K: play/pause), notifications (C: clear all, X: expand / collapse) |
+| Super+S | Control center: Wi-Fi, network and Bluetooth lists, System and toggles on keys 1–7, Lock / Reboot / Shut Down, media (K: play/pause), notifications (C: clear all, X: expand / collapse) |
 | Super+W | Wi-Fi popup |
 | Super+D | Calendar popup |
 | Super+P | Battery / power mode popup |
@@ -87,16 +87,17 @@ The menu is opened from the control center. Its entries:
 3. Reboot
 4. Shut Down
 
-### Control center keys (1–6)
+### Control center keys (1–7)
 
 While the control center is open, a number key presses a tile. Each tile shows its number.
 
 1. **Wi-Fi** turns the radio on or off.
 2. **›** (next to Wi-Fi) lists networks.
 3. **System** opens CPU and memory details.
-4. **Bluetooth**
-5. **Caffeine** blocks sleep and lid-close until you turn it off.
-6. **Silent** hides notification popups. Notifications still collect in the control center. A right click on the bar's bell does the same.
+4. **Bluetooth** turns it on or off.
+5. **›** (next to Bluetooth) lists devices: add, connect or remove them. A right click on the bar's Bluetooth icon does the same.
+6. **Caffeine** blocks sleep and lid-close until you turn it off.
+7. **Silent** hides notification popups. Notifications still collect in the control center. A right click on the bar's bell does the same.
 
 Also: **K** plays/pauses the current player, **C** clears all notifications. The notification list opens
 collapsed (the newest one); click the "N notifications" header to see them all. Click a notification to open

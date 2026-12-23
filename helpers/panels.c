@@ -3,7 +3,7 @@
 // Built by bin/hyprminimal into .generated/bin/panels; a component of `hyprminimal start` (the watchdog
 // restarts it). Software rendering, reads /proc and /sys directly; nmcli, wpctl and the hotspot helper
 // (helpers/panels/settings/nm.c) run off the UI thread.
-//   bar popups: calendar (clock), battery, network, Wi-Fi list, system; launcher (Super+R), session menu
+//   bar popups: calendar (clock), battery, network, Wi-Fi list, Bluetooth devices (panels/bluetooth.c), system; launcher (Super+R), session menu
 //   the Settings window (Super+I) and its render engine: `panels --apply` regenerates .generated/* from
 //   settings.json without opening a window (helpers/panels/settings/)
 //   control center (Super+S) and the notification daemon (helpers/panels/control.c, notify.c)
@@ -13,7 +13,8 @@
 // Theme: .generated/panels.css (written by `hyprminimal-settings --apply`), reloaded live; popup position
 // and timeout: .generated/notify.conf.
 // D-Bus (org.gtk.Actions on dev.hyprminimal.Panels, /dev/hyprminimal/Panels), used by bin/hyprminimal-msg:
-//   panel s       toggle a popup: calendar | battery | network | wifi | system | launcher | session | control
+//   panel s       toggle a popup: calendar | battery | network | wifi | bluetooth | system | launcher |
+//                 session | control
 //   settings s    Settings: toggle | a page (general, bar, notifications, startup, network, keybinds, …)
 //   settings-close, bar-toggled (Super+M: save Bar → Hide bar)
 //   panel-close   close the open popup (Hyprland, on a click outside it)
@@ -1708,6 +1709,8 @@ static void wifi_closed(Panel *p) {
 static Panel wifip = {.kind = "wifi", .width_em = 26, .bottom = TRUE, .build = wifi_build, .opened = wifi_opened,
                       .closed = wifi_closed, .key = wifi_key};
 
+#include "panels/bluetooth.c"
+
 // --------------------------------------------------------------------------- system
 static GtkWidget *system_panel_win(void);
 enum { S_CPU, S_TEMP, S_MEM, S_DISK, S_BAT, S_N };
@@ -2560,7 +2563,7 @@ static Panel sessionp = {.kind = "session", .width_em = 17.75, .build = session_
 #include "panels/settings/app.c"
 
 // --------------------------------------------------------------------------- manager
-static Panel *PANELS[] = {&calendar, &battery, &network, &wifip, &sysp, &launcherp, &sessionp, &ccp};
+static Panel *PANELS[] = {&calendar, &battery, &network, &wifip, &btp, &sysp, &launcherp, &sessionp, &ccp};
 
 static Panel *find_panel(const char *kind) {
     for (size_t i = 0; i < G_N_ELEMENTS(PANELS); i++)
@@ -2748,7 +2751,7 @@ static void hypr_line(GObject *src, GAsyncResult *res, gpointer d) {
     if (!line) { if (G_DATA_INPUT_STREAM(src) == hypr_in) hypr_drop(); return; }   // EOF or error
     if (g_str_has_prefix(line, "workspace>>") || g_str_has_prefix(line, "focusedmon>>") ||
         g_str_has_prefix(line, "openwindow>>")) {
-        if (current == &ccp || current == &wifip) manager_close();   // the control center, and the list opened from it
+        if (current == &ccp || current == &wifip || current == &btp) manager_close();   // the control center, and the lists opened from it
     }
     g_free(line);
     g_data_input_stream_read_line_async(hypr_in, G_PRIORITY_DEFAULT, NULL, hypr_line, NULL);
